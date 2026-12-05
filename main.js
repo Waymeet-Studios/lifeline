@@ -5,80 +5,65 @@
    Query flags are for review. They are not buttons on the title screen.
    Empty query string: none of these helpers run.
 
+   ?level=1
+     Level 1, First Night. This is also the game when ?level= is left off.
+     Play opens the level screen. Level 1 is the only night that can be played.
+   ?level=classic
+     The version 1.2 round, kept for regression: ground villagers, 20 catches,
+     and a loss when no villagers are left. It is not on any menu.
+   ?level=2  ?level=3  ?level=4  ?level=5
+     Those nights are not built. The screen says Coming soon. A bot prints
+     a not-built-yet line and does not play.
+
    ?bot=idle
-     After a short beat the page presses Play, then never moves the ship.
+     Presses Play. In level mode it also picks Level 1. The ship never moves.
      Auto-fire stays on. That is a game rule, not a player action.
    ?bot=fixed
      Presses Play, then slides back and forth. One full field width takes
      about 2.5 seconds. It reverses at the edges and does not react.
    ?bot=chase
-     Presses Play, then slides toward the nearest falling villager. If nobody
-     is falling, it slides toward the nearest carrier that is holding a
-     villager. It never steps aside for bombs, Darts, or fragments.
+     Level mode: slides under the lowest parachuting human, else under the
+     nearest carrier. It does not dodge.
+     Classic: slides toward a falling villager, else a carrier that is holding
+     one. It does not dodge.
    ?bot=stall
-     Presses Play, then stays under the newest Hook that has not grabbed yet
-     and shoots it on the way in. It does not chase falls and it does not dodge.
+     Level mode: sits under the newest carrier and shoots it. It does not
+     chase a falling human and it does not dodge.
+     Classic: stays under the newest Hook that has not grabbed yet.
    ?bot=laststand
-     Presses Play, then sits under the last walking villager, or under the
-     villager the newest empty Hook is aiming at. It shoots what flies over
-     that spot and steps aside for bombs and Darts. It does not go after a
-     falling friend.
+     Classic: sits under the last walking villager and steps aside for bombs
+     and Darts.
+     Level mode: same movement as hide.
    ?bot=react
-     Same rescue path as chase. If a bomb, a Dart, or a fragment is about to
-     hit the ship or the rescue lane, it steps aside until that threat has
-     passed, then goes back to the rescue.
+     Level mode: the chase path, but it steps aside for a Dart, bomb, or
+     fragment unless a catch is about to happen.
+     Classic: the chase path, and it dodges bombs, Darts, and fragments.
+   ?bot=sloppy
+     Level mode. Chase, but it sees the world 0.35 seconds late.
+   ?bot=defend
+     Level mode. Stall, plus stepping aside for Darts.
+   ?bot=hide
+     Level mode. Parks in a corner picked by the seed and steps aside for Darts.
+
    ?seed=12345
-     Pins the first round's random seed so a review can repeat a round.
-     The next Play again on that page uses the next seed in the same series.
-     With no seed flag, each visit picks a seed from the clock.
+     Pins the first round. The next Play again uses the next seed in the series.
+     With no seed flag, the visit picks a seed from the clock.
    ?test=1
      Desk helpers on window.__lifeline. Off when the query string is empty.
-     snapshot()
-       Read-only state: phase, time, score, bestScore, bestTime, catches,
-       integrity, shipX, villagers, aliens, bombs, fragments, shots,
-       particles, shake, muted, overlay text, bot line.
-     start()
-       Press the Play or Play again button.
-     fastForward(seconds)
-       Advance the round in fixed 1/60 second steps. Silent while it runs.
-       Pauses the live frame loop so the steps are not applied twice.
-     pause() / resume()
-       Stop or start the live frame loop.
-     setShipX(x) / holdAt(x) / releasePointer()
-       Place the ship, or hold a drag target, for a human-controlled round.
-     spawnFalling(band, x)
-       Turn one walking villager into a fall. band is high, mid, or low.
-       x defaults to the ship. Returns the point value of that drop.
-     spawnAlien(kind, options)
-       kind is hook, shell, shard, dart, rain, or bomb.
-       options.x, options.y, options.holding (default true for carriers),
-       options.hp, options.riseVy, options.aimX, options.bombCd.
-     clearField()
-       Remove ships, shots, bombs, fragments, and particles. Walking and
-       lost villagers stay; carried or falling villagers go back to walking
-       unless they were already lost.
-     freezeSpawns(on)
-       Stop new aliens from appearing. Existing ones keep moving.
-     setCatches(n)
-       Set this round's catch count. Values of 4, 8, 10, and 12 are the
-       gates for Dart, Shell, Rain, and Shard.
-     setSeed(n)
-       Pin the series used for the next Play or Play again.
-     hurt()
-       Spend one integrity immediately.
-     wipe()
-       Mark every villager lost. The round ends on the next step.
-     keepWalkers(n)
-       Leave n villagers walking and mark the rest lost, without ending
-       the round until the next step. Used to review a late camp.
-     stressParticles()
-       Spawn several firework bursts and return the particle count.
-       The count stays at or under 500.
-     Keys during a test round, ignored when the key is repeating:
-       1, 2, 3  falling villager, low / mid / high, above the ship
-       H shell-free hook, S shell, J shard, R rain, T dart, B bomb
-       U hurt, W wipe, N set catches to 19, F toggle spawn freeze
+     Classic helpers: snapshot, start, fastForward, pause, resume, setShipX,
+     holdAt, releasePointer, spawnFalling, spawnAlien, clearField, freezeSpawns,
+     setCatches, setSeed, hurt, wipe, keepWalkers, stressParticles.
+     Level mode snapshot also returns level, wave index and count, wave clock,
+     humans, carriers, Darts, saved, lost, kills, hits, score parts, stars,
+     and phase. Also setLevel, skipToWave, spawnCarrier, spawnDart, resetSave,
+     and peekSave. fastForward(seconds) steps one sixtieth of a second.
+   ?nosave=1
+     With ?test=1, do not write the saved bests. A bot run never writes,
+     even without this flag.
+
+   When a bot run ends, one result line is written to the console and the overlay.
 */
+
 'use strict';
 
 (function () {
@@ -107,6 +92,82 @@
   var T_RESPAWN = 1.2;
   var SPAWN_GAP = 1.25;
   var STEP = 1 / 60;
+
+  var RULES = {
+    saveLow: 100,
+    saveMid: 150,
+    saveTop: 200,
+    kill: 10,
+    perfect: 300,
+    noHit: 300,
+    maxCarry: 60,
+    minOther: 100,
+    breather: 2.5,
+    arm: 0.8,
+    clearBeat: 1.2,
+    backstop: 120,
+    sway: 12,
+    grabRadius: 30,
+    snatchSpeed: 60,
+    snatchTime: 14,
+    descend: 170,
+    edge: 10,
+    jitter: 0.3,
+    margin: 28
+  };
+
+  var LEVELS = [
+    {
+      id: 1,
+      name: 'First Night',
+      humans: 12,
+      locked: false,
+      fallSpeed: 110,
+      drift: 32,
+      sway: 12,
+      dartSpeed: 145,
+      warnTime: 0.6,
+      margin: 28,
+      descend: 170,
+      waves: [
+        {
+          name: 'One at a time',
+          ships: [
+            { t: 1.0, kind: 'carrier', dir: 'L', lane: 150, speed: 48 },
+            { t: 8.0, kind: 'carrier', dir: 'R', lane: 190, speed: 48 },
+            { t: 15.0, kind: 'carrier', dir: 'L', lane: 150, speed: 48 },
+            { t: 22.0, kind: 'carrier', dir: 'R', lane: 220, speed: 48 }
+          ]
+        },
+        {
+          name: 'Two at once',
+          ships: [
+            { t: 1.0, kind: 'carrier', dir: 'L', lane: 150, speed: 54 },
+            { t: 1.0, kind: 'carrier', dir: 'R', lane: 240, speed: 54 },
+            { t: 9.0, kind: 'carrier', dir: 'R', lane: 160, speed: 54 },
+            { t: 9.0, kind: 'carrier', dir: 'L', lane: 250, speed: 54 }
+          ]
+        },
+        {
+          name: 'First Dart',
+          ships: [
+            { t: 1.0, kind: 'carrier', dir: 'L', lane: 160, speed: 60 },
+            { t: 4.0, kind: 'dart', grab: false, side: 'L', lane: 130 },
+            { t: 9.0, kind: 'carrier', dir: 'R', lane: 200, speed: 60 },
+            { t: 12.0, kind: 'dart', grab: true, side: 'R', lane: 110 },
+            { t: 17.0, kind: 'carrier', dir: 'L', lane: 170, speed: 60 },
+            { t: 20.0, kind: 'dart', grab: true, side: 'L', lane: 150 },
+            { t: 25.0, kind: 'carrier', dir: 'R', lane: 230, speed: 60 }
+          ]
+        }
+      ]
+    },
+    { id: 2, name: 'Hard Shells', humans: 15, locked: true },
+    { id: 3, name: 'Bomb Run', humans: 15, locked: true },
+    { id: 4, name: 'Splinters', humans: 18, locked: true },
+    { id: 5, name: 'The Long Night', humans: 21, locked: true }
+  ];
+
 
   var PALETTE = {
     hook: ['#ff2d95', '#ffd0e6', '#ff7ad2', '#fff6ea'],
@@ -138,9 +199,25 @@
   ];
 
   var params = new URLSearchParams(window.location.search);
+  var levelParam = params.get('level');
+  var gameMode = 'level';
+  var lockedLevel = 0;
+  var levelId = 1;
+  if (levelParam === 'classic') gameMode = 'classic';
+  else if (levelParam === '2' || levelParam === '3' || levelParam === '4' || levelParam === '5') {
+    gameMode = 'locked';
+    lockedLevel = parseInt(levelParam, 10);
+    levelId = lockedLevel;
+  }
   var botName = params.get('bot');
-  var botMode = (botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand') ? botName : '';
+  var classicBotOk = botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand';
+  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide';
+  var botMode = '';
+  if (gameMode === 'classic') {
+    if (classicBotOk) botMode = botName;
+  } else if (levelBotOk) botMode = botName;
   var testMode = params.get('test') === '1';
+  var nosave = params.get('nosave') === '1';
   var seedText = params.get('seed');
   var baseSeed = (seedText && /^-?\d+$/.test(seedText)) ? (Math.abs(parseInt(seedText, 10)) || 1) : ((Date.now() % 1000000000) || 1);
 
@@ -162,6 +239,13 @@
   var botEl = document.getElementById('bot-result');
   var muteBtn = document.getElementById('mute');
   var turnEl = document.getElementById('turn');
+  var levelListEl = document.getElementById('level-list');
+  var levelsBtn = document.getElementById('action-levels');
+  var nextBtn = document.getElementById('action-next');
+  var bannerEl = document.getElementById('banner');
+  var calloutEl = document.getElementById('callout');
+  var humansEl = document.getElementById('humans');
+  var waveLineEl = document.getElementById('wave-line');
   var vmarks = [];
   var hmarks = [];
 
@@ -229,6 +313,41 @@
   var rafId = 0;
   var lastTs = 0;
   var acc = 0;
+  var chosenLevel = 1;
+  var levelDef = LEVELS[0];
+  var schedule = [];
+  var waveIndex = 0;
+  var waveTime = 0;
+  var subphase = 'arm';
+  var breatherT = 0;
+  var clearBeatT = 0;
+  var humans = [];
+  var savedN = 0;
+  var lostN = 0;
+  var kills = 0;
+  var hits = 0;
+  var savePoints = 0;
+  var killPoints = 0;
+  var perfectBonus = 0;
+  var nohitBonus = 0;
+  var stars = 0;
+  var warnings = [];
+  var bannerMain = '';
+  var niceT = 0;
+  var gotNice = false;
+  var airGrabs = 0;
+  var lostHow = { edge: 0, ground: 0, exit: 0 };
+  var backstopUsed = false;
+  var wave1ClearAt = null;
+  var hideHome = W / 2;
+  var sloppyQ = [];
+  var newBest = false;
+  var speedBad = [];
+  var maxCarrySeen = 0;
+  var minOtherSeen = 1e9;
+  var otherSeen = 0;
+  var saveData = { v: 1, levels: {} };
+
 
   (function buildPool() {
     var i;
@@ -389,6 +508,7 @@
   }
 
   function resetRound() {
+    if (gameMode !== 'classic') { resetLevelRound(); return; }
     roundIndex += 1;
     ended = false;
     time = 0;
@@ -447,11 +567,20 @@
     phase = 'title';
     overlayEl.hidden = false;
     hintEl.hidden = true;
+    titleEl.className = '';
+    line1El.className = '';
+    statsEl.className = '';
     titleEl.textContent = 'Lifeline';
     line1El.textContent = 'Shoot the ship, catch the friend.';
     line2El.textContent = "Don't let them vanish into the sky.";
     statsEl.textContent = '';
+    actionBtn.hidden = false;
     actionBtn.textContent = 'Play';
+    if (levelListEl) levelListEl.hidden = true;
+    if (levelsBtn) levelsBtn.hidden = true;
+    if (nextBtn) nextBtn.hidden = true;
+    if (bannerEl) bannerEl.hidden = true;
+    if (calloutEl) calloutEl.hidden = true;
     botEl.textContent = '';
   }
 
@@ -567,7 +696,7 @@
       var ang = rnd() * Math.PI * 2;
       var speed = job.big ? (160 + rnd() * 280) : (50 + rnd() * 90);
       var life = job.lifeOverride || (job.big ? (1.2 + rnd() * 0.8) : (0.28 + rnd() * 0.22));
-      var size = job.chunky ? (5 + Math.floor(rnd() * 4)) : (job.big ? (4 + Math.floor(rnd() * 4)) : (3 + Math.floor(rnd() * 2)));
+      var size = job.tiny ? 2 : (job.chunky ? (5 + Math.floor(rnd() * 4)) : (job.big ? (4 + Math.floor(rnd() * 4)) : (3 + Math.floor(rnd() * 2))));
       p.x = job.x;
       p.y = job.y;
       p.px = job.x;
@@ -591,7 +720,7 @@
     return p;
   }
 
-  function burst(x, y, colors, count, big, chunky, lifeOverride) {
+  function burst(x, y, colors, count, big, chunky, lifeOverride, tiny) {
     burstQ.push({
       x: x,
       y: y,
@@ -599,7 +728,8 @@
       left: count,
       big: big,
       chunky: chunky,
-      lifeOverride: lifeOverride || 0
+      lifeOverride: lifeOverride || 0,
+      tiny: !!tiny
     });
   }
 
@@ -1040,6 +1170,7 @@
   }
 
   function hurtShip() {
+    if (gameMode !== 'classic') { hurtShipLevel(false); return; }
     if (invuln > 0 || phase !== 'play') return;
     integrity -= 1;
     invuln = 0.8;
@@ -1557,6 +1688,7 @@
   }
 
   function control(dt) {
+    if (gameMode !== 'classic') { levelControl(dt); return; }
     if (botMode === 'idle') return;
     if (botMode === 'fixed') {
       shipX += fixedDir * (W / 2.5) * dt;
@@ -1590,7 +1722,1468 @@
     else if (keyRight && !keyLeft) slideTo(shipX + MOVE_SPEED * dt, dt, MOVE_SPEED);
   }
 
+  var HUMAN_COLORS = ['#ff2d95', '#2ef5e6', '#c6ff3a', '#ff7a1a', '#d07bff', '#fff6ea'];
+  var HANG = 22;
+
+  function lv(key, fallback) {
+    if (levelDef && typeof levelDef[key] === 'number') return levelDef[key];
+    return fallback;
+  }
+
+  function fallSpeed() { return lv('fallSpeed', 108); }
+  function driftSpeed() { return lv('drift', 36); }
+  function swayAmp() { return lv('sway', RULES.sway); }
+  function marginPx() { return lv('margin', RULES.margin); }
+  function descendPx() { return lv('descend', RULES.descend); }
+  function warnTime() { return lv('warnTime', 0.6); }
+  function dartSpeed() { return lv('dartSpeed', 480); }
+  function armDelay() { return lv('arm', RULES.arm); }
+
+  function starCount(saved, total, cleared) {
+    if (!cleared || total <= 0) return 0;
+    if (saved >= total) return 3;
+    if (saved >= total * 2 / 3) return 2;
+    if (saved >= total / 3) return 1;
+    return 0;
+  }
+
+  function starGlyph(n) {
+    var s = '';
+    var i;
+    for (i = 0; i < 3; i++) s += i < n ? '\u2605' : '\u2606';
+    return s;
+  }
+
+  function emptySave() {
+    return { v: 1, levels: {} };
+  }
+
+  function loadSave() {
+    try {
+      if (!window.localStorage) return emptySave();
+      var raw = localStorage.getItem('lifeline.save');
+      if (!raw) return emptySave();
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return emptySave();
+      if (data.v !== 1 || !data.levels || typeof data.levels !== 'object' || Array.isArray(data.levels)) return emptySave();
+      var out = emptySave();
+      var k;
+      for (k in data.levels) {
+        if (!Object.prototype.hasOwnProperty.call(data.levels, k)) continue;
+        var rec = data.levels[k];
+        if (!rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
+        var starsN = rec.stars;
+        var sc = rec.score;
+        if (typeof starsN !== 'number' || !isFinite(starsN) || starsN < 0 || starsN > 3) starsN = 0;
+        else starsN = Math.floor(starsN);
+        if (typeof sc !== 'number' || !isFinite(sc) || sc < 0) sc = 0;
+        else sc = Math.floor(sc);
+        out.levels[k] = {
+          stars: starsN,
+          score: sc,
+          perfect: rec.perfect === true,
+          nohit: rec.nohit === true
+        };
+      }
+      return out;
+    } catch (err) {
+      return emptySave();
+    }
+  }
+
+  function applyStoredBest() {
+    var rec = saveData.levels[String(levelId || 1)];
+    bestScore = rec && rec.score ? rec.score : 0;
+  }
+
+  function rememberResult(cleared, starN, perfect, nohit) {
+    if (botMode || nosave) return;
+    try {
+      var k = String(levelId);
+      if (!saveData.levels[k]) saveData.levels[k] = { stars: 0, score: 0, perfect: false, nohit: false };
+      var rec = saveData.levels[k];
+      if (score > rec.score) rec.score = score;
+      if (cleared && starN > rec.stars) rec.stars = starN;
+      if (perfect) rec.perfect = true;
+      if (nohit) rec.nohit = true;
+      localStorage.setItem('lifeline.save', JSON.stringify(saveData));
+    } catch (err) {}
+  }
+
+  function resetSave() {
+    saveData = emptySave();
+    bestScore = 0;
+    try { localStorage.removeItem('lifeline.save'); } catch (err) {}
+  }
+
+  function peekSave() {
+    try { return JSON.parse(JSON.stringify(saveData)); }
+    catch (err) { return emptySave(); }
+  }
+
+  function makeHuman(id) {
+    return {
+      id: id,
+      state: 'pending',
+      x: 0,
+      y: 0,
+      prevY: 0,
+      color: HUMAN_COLORS[id % HUMAN_COLORS.length],
+      releaseY: 0,
+      band: 0,
+      baseX: 0,
+      drift: 0,
+      age: 0,
+      phase: (id + 1) * 0.9
+    };
+  }
+
+  function buildSchedule() {
+    humans = [];
+    schedule = [];
+    if (!levelDef || !levelDef.waves) return;
+    var w, i, hid = 0;
+    for (w = 0; w < levelDef.waves.length; w++) {
+      var src = levelDef.waves[w];
+      var items = [];
+      var ships = src.ships || [];
+      for (i = 0; i < ships.length; i++) {
+        var s = ships[i];
+        var jitter = (rnd() - 0.5) * (RULES.jitter * 2);
+        var kind = s.kind === 'dart' ? 'dart' : 'carrier';
+        var item = {
+          t: Math.max(0.05, s.t + jitter),
+          kind: kind,
+          dir: s.dir === 'R' ? -1 : 1,
+          lane: s.lane,
+          speed: s.speed,
+          grab: !!s.grab,
+          side: s.side || s.dir || 'L',
+          hp: s.hp || 1,
+          spawned: false,
+          warned: false,
+          humanId: -1
+        };
+        if (kind === 'carrier') {
+          item.humanId = hid;
+          humans.push(makeHuman(hid));
+          hid += 1;
+        }
+        items.push(item);
+      }
+      schedule.push({ name: src.name, items: items });
+    }
+  }
+
+  function flyVector(dir, speed) {
+    var span = W + marginPx() * 2;
+    var drop = descendPx();
+    var dist = Math.hypot(span, drop) || 1;
+    return { vx: dir * speed * span / dist, vy: speed * drop / dist };
+  }
+
+  function noteSpeed(a) {
+    var sp = Math.hypot(a.vx || 0, a.vy || 0);
+    a.speed = sp;
+    if (a.carrying) {
+      if (sp > maxCarrySeen) maxCarrySeen = sp;
+      if (sp > RULES.maxCarry + 0.05 && speedBad.length < 6) speedBad.push('carry ' + sp.toFixed(2));
+    } else if (a.dangerous || a.role === 'dart') {
+      otherSeen += 1;
+      if (sp < minOtherSeen) minOtherSeen = sp;
+      if (sp < RULES.minOther - 0.05 && speedBad.length < 6) speedBad.push('other ' + sp.toFixed(2));
+    }
+  }
+
+  function launchCarrierAt(h, x, y, dir, speed, hp) {
+    var vel = flyVector(dir, speed);
+    h.state = 'carried';
+    h.x = x;
+    h.y = y + HANG;
+    h.prevY = h.y;
+    var a = {
+      kind: 'hook',
+      role: 'carrier',
+      levelShip: true,
+      x: x,
+      y: y,
+      vx: vel.vx,
+      vy: vel.vy,
+      speed: Math.hypot(vel.vx, vel.vy),
+      hp: hp || 1,
+      maxHp: hp || 1,
+      carrying: h,
+      dangerous: false,
+      dead: false,
+      grab: false,
+      fromSnatch: false,
+      snatchAge: 0,
+      age: 0,
+      serial: spawnSerial,
+      drawKind: 'hook'
+    };
+    spawnSerial += 1;
+    aliens.push(a);
+    noteSpeed(a);
+    return a;
+  }
+
+  function launchCarrier(item) {
+    var h = humans[item.humanId];
+    if (!h || h.state === 'saved' || h.state === 'lost') return;
+    var dir = item.dir;
+    var x = dir > 0 ? -marginPx() : W + marginPx();
+    launchCarrierAt(h, x, item.lane, dir, item.speed, item.hp || 1);
+  }
+
+  function nearestChute(x, y) {
+    var best = null;
+    var bestD = 1e9;
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      var h = humans[i];
+      if (h.state !== 'chute') continue;
+      var d = Math.hypot(h.x - x, h.y - y);
+      if (d < bestD) { bestD = d; best = h; }
+    }
+    return best;
+  }
+
+  function chuteAt(h, t) {
+    var y = h.y;
+    var base = h.baseX;
+    var age = h.age;
+    var phase = h.phase;
+    var fall = fallSpeed();
+    var left = t > 0 ? t : 0;
+    var step = 0.05;
+    while (left > 0.0001) {
+      var d = left > step ? step : left;
+      var ramp = age >= 0.3 ? 1 : age / 0.3;
+      var vy = fall * (0.2 + 0.8 * ramp);
+      y += vy * d;
+      base += h.drift * d;
+      age += d;
+      phase += 1.7 * d;
+      left -= d;
+    }
+    return { x: base + Math.sin(phase) * swayAmp(), y: y };
+  }
+
+  function aimAtHuman(ox, oy, speed, h) {
+    var t = 0.45;
+    var i;
+    for (i = 0; i < 5; i++) {
+      var p = chuteAt(h, t);
+      t = Math.hypot(p.x - ox, p.y - oy) / speed;
+      if (t < 0.05) t = 0.05;
+      if (t > 3) t = 3;
+    }
+    return chuteAt(h, t);
+  }
+
+  function launchDart(item) {
+    var fromLeft = item.side !== 'R';
+    var ox = fromLeft ? -16 : W + 16;
+    var oy = item.lane || 120;
+    var aimX = shipX;
+    var aimY = SHIP_Y;
+    if (item.grab) {
+      var h = nearestChute(ox, oy);
+      if (h) {
+        var p = aimAtHuman(ox, oy, dartSpeed(), h);
+        aimX = p.x;
+        aimY = p.y;
+      }
+    }
+    var dx = aimX - ox;
+    var dy = aimY - oy;
+    var len = Math.hypot(dx, dy) || 1;
+    var sp = dartSpeed();
+    var a = {
+      kind: 'dart',
+      role: 'dart',
+      levelShip: true,
+      x: ox,
+      y: oy,
+      vx: dx / len * sp,
+      vy: dy / len * sp,
+      speed: sp,
+      hp: 1,
+      maxHp: 1,
+      carrying: null,
+      dangerous: true,
+      dead: false,
+      grab: !!item.grab,
+      fromSnatch: false,
+      snatchAge: 0,
+      age: 0,
+      serial: spawnSerial,
+      drawKind: 'dart'
+    };
+    spawnSerial += 1;
+    a.speed = Math.hypot(a.vx, a.vy);
+    aliens.push(a);
+    noteSpeed(a);
+    return a;
+  }
+
+  function releaseChute(h, x, y, dir) {
+    h.state = 'chute';
+    h.x = x;
+    h.y = y;
+    h.prevY = y;
+    h.baseX = x;
+    h.releaseY = y;
+    h.band = bandFor(y);
+    h.drift = (dir >= 0 ? 1 : -1) * driftSpeed();
+    h.age = 0;
+  }
+
+  function saveHuman(h) {
+    if (!h || h.state === 'saved' || h.state === 'lost') return;
+    h.state = 'saved';
+    var pts = h.band >= 3 ? RULES.saveTop : h.band === 2 ? RULES.saveMid : RULES.saveLow;
+    savedN += 1;
+    savePoints += pts;
+    score += pts;
+    floaters.push({
+      x: shipX,
+      y: SHIP_TOP - 8,
+      text: '+' + pts,
+      life: 0.75,
+      max: 0.75,
+      color: pts >= RULES.saveTop ? '#ff2d95' : pts >= RULES.saveMid ? '#2ef5e6' : '#c6ff3a'
+    });
+    if (!gotNice) {
+      gotNice = true;
+      niceT = 1.2;
+    }
+    sndCatch(pts >= RULES.saveTop ? 3 : pts >= RULES.saveMid ? 2 : 1);
+  }
+
+  function loseHuman(h, how) {
+    if (!h || h.state === 'saved' || h.state === 'lost' || h.state === 'pending') return;
+    h.state = 'lost';
+    if (how === true) how = 'ground';
+    h.why = how || 'exit';
+    lostN += 1;
+    if (!lostHow[h.why]) lostHow[h.why] = 0;
+    lostHow[h.why] += 1;
+    var i;
+    for (i = 0; i < aliens.length; i++) {
+      if (aliens[i].carrying === h) aliens[i].carrying = null;
+    }
+    if (h.why === 'ground') burst(h.x, GROUND - 2, PALETTE.splat, 4, false, false, 0, true);
+    sndThud();
+  }
+
+  function damageLevelShip(a) {
+    if (!a || a.dead) return;
+    a.hp -= 1;
+    if (a.hp > 0) {
+      a.cracked = true;
+      spark(a.x, a.y, a.drawKind || a.kind);
+      return;
+    }
+    killLevelShip(a);
+  }
+
+  function killLevelShip(a) {
+    if (!a || a.dead) return;
+    a.dead = true;
+    kills += 1;
+    killPoints += RULES.kill;
+    score += RULES.kill;
+    if (a.carrying) {
+      var h = a.carrying;
+      var dir = a.vx >= 0 ? 1 : -1;
+      a.carrying = null;
+      releaseChute(h, a.x, a.y + HANG, dir);
+    }
+    firework(a.x, a.y, a.drawKind || a.kind || 'hook');
+  }
+
+  function becomeSnatcher(a, h) {
+    h.state = 'carried';
+    h.x = a.x;
+    h.y = a.y + HANG;
+    h.prevY = h.y;
+    a.carrying = h;
+    a.dangerous = false;
+    a.role = 'carrier';
+    a.fromSnatch = true;
+    a.snatchAge = 0;
+    var dir = a.x < W / 2 ? -1 : 1;
+    var mag = RULES.snatchSpeed;
+    var ang = 0.26;
+    a.vx = dir * Math.cos(ang) * mag;
+    a.vy = -Math.sin(ang) * mag;
+    a.speed = Math.hypot(a.vx, a.vy);
+    airGrabs += 1;
+  }
+
+  function trySnatch(a) {
+    if (!a.grab || !a.dangerous || a.carrying) return false;
+    var best = null;
+    var bestD = RULES.grabRadius;
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      var h = humans[i];
+      if (h.state !== 'chute') continue;
+      var d = Math.hypot(a.x - h.x, a.y - h.y);
+      if (d <= bestD) { bestD = d; best = h; }
+    }
+    if (!best) return false;
+    becomeSnatcher(a, best);
+    return true;
+  }
+
+  function stepLevelCarrier(a, dt) {
+    a.age += dt;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    if (a.carrying) {
+      a.carrying.x = a.x;
+      a.carrying.y = a.y + HANG;
+      a.carrying.prevY = a.carrying.y;
+    }
+    if (a.fromSnatch) {
+      a.snatchAge += dt;
+      if (a.snatchAge >= RULES.snatchTime || a.x < -marginPx() || a.x > W + marginPx() || a.y < -40) {
+        if (a.carrying) loseHuman(a.carrying, false);
+        a.carrying = null;
+        a.dead = true;
+      }
+      return;
+    }
+    var m = marginPx();
+    if ((a.vx > 0 && a.x > W + m) || (a.vx < 0 && a.x < -m)) {
+      if (a.carrying) loseHuman(a.carrying, false);
+      a.carrying = null;
+      a.dead = true;
+    }
+  }
+
+  function stepLevelDart(a, dt) {
+    a.age += dt;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    if (trySnatch(a)) return;
+    if (a.dangerous && hitsPlayer(a.x, a.y, 22, 36)) {
+      hurtShipLevel(false);
+      a.dead = true;
+      return;
+    }
+    if (a.y > H + 40 || a.x < -80 || a.x > W + 80 || a.age > 8) a.dead = true;
+  }
+
+  function stepLevelAliens(dt) {
+    var i;
+    for (i = 0; i < aliens.length; i++) {
+      var a = aliens[i];
+      if (a.dead || !a.levelShip) continue;
+      if (a.role === 'carrier' || a.carrying) stepLevelCarrier(a, dt);
+      else stepLevelDart(a, dt);
+      if (!a.dead) noteSpeed(a);
+      if (ended) return;
+    }
+  }
+
+  function collideLevel() {
+    var i, j;
+    for (i = shots.length - 1; i >= 0; i--) {
+      var s = shots[i];
+      var hit = false;
+      for (j = 0; j < aliens.length; j++) {
+        var a = aliens[j];
+        if (a.dead || !a.levelShip) continue;
+        var b = bodyOf(a);
+        if (Math.abs(s.x - a.x) * 2 > s.w + b.w) continue;
+        var top = Math.min(s.prevY, s.y);
+        var bot = Math.max(s.prevY, s.y) + s.h;
+        var aTop = a.y - b.h / 2;
+        var aBot = a.y + b.h / 2;
+        if (bot >= aTop && top <= aBot) {
+          damageLevelShip(a);
+          hit = true;
+          break;
+        }
+      }
+      if (hit) shots.splice(i, 1);
+    }
+  }
+
+  function stepChutes(dt) {
+    var fall = fallSpeed();
+    var sway = swayAmp();
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      if (ended) return;
+      var h = humans[i];
+      if (h.state !== 'chute') continue;
+      var ramp = h.age >= 0.3 ? 1 : h.age / 0.3;
+      var vy = fall * (0.2 + 0.8 * ramp);
+      h.age += dt;
+      h.baseX += h.drift * dt;
+      h.phase += 1.7 * dt;
+      h.prevY = h.y;
+      h.x = h.baseX + Math.sin(h.phase) * sway;
+      h.y += vy * dt;
+      var catchHalf = VIS_HALF + 12;
+      var catchTop = SHIP_TOP - 12;
+      var catchBot = SHIP_TOP + 22;
+      if (Math.abs(h.x - shipX) <= catchHalf && h.prevY <= catchBot && h.y >= catchTop) {
+        saveHuman(h);
+        continue;
+      }
+      if (h.x < -RULES.edge || h.x > W + RULES.edge) {
+        loseHuman(h, 'edge');
+        continue;
+      }
+      if (h.y >= GROUND - 4) loseHuman(h, 'ground');
+    }
+  }
+
+  function spawnDue(dt) {
+    var wave = schedule[waveIndex];
+    var warn = warnTime();
+    var i;
+    for (i = 0; i < warnings.length; i++) warnings[i].age += dt;
+    if (!wave || freeze) {
+      for (i = warnings.length - 1; i >= 0; i--) {
+        if (warnings[i].item.spawned) warnings.splice(i, 1);
+      }
+      return;
+    }
+    for (i = 0; i < wave.items.length; i++) {
+      var item = wave.items[i];
+      if (item.kind === 'dart' && !item.warned && waveTime + 1e-9 >= item.t - warn) {
+        item.warned = true;
+        warnings.push({ side: item.side === 'R' ? 1 : -1, age: 0, item: item });
+      }
+      if (!item.spawned && waveTime + 1e-9 >= item.t) {
+        item.spawned = true;
+        if (item.kind === 'dart') launchDart(item);
+        else launchCarrier(item);
+      }
+    }
+    for (i = warnings.length - 1; i >= 0; i--) {
+      if (warnings[i].item.spawned) warnings.splice(i, 1);
+    }
+  }
+
+  function waveReady() {
+    var wave = schedule[waveIndex];
+    if (!wave) return false;
+    var i;
+    for (i = 0; i < wave.items.length; i++) if (!wave.items[i].spawned) return false;
+    if (warnings.length) return false;
+    for (i = 0; i < aliens.length; i++) {
+      if (!aliens[i].dead && aliens[i].levelShip) return false;
+    }
+    for (i = 0; i < humans.length; i++) {
+      var st = humans[i].state;
+      if (st === 'chute' || st === 'carried') return false;
+    }
+    return true;
+  }
+
+  function onWaveCleared() {
+    if (ended || subphase !== 'wave') return;
+    bombs.length = 0;
+    fragments.length = 0;
+    if (waveIndex === 0) wave1ClearAt = time;
+    if (waveIndex >= schedule.length - 1) {
+      subphase = 'clearbeat';
+      clearBeatT = RULES.clearBeat;
+      bannerMain = 'Night clear!';
+      return;
+    }
+    subphase = 'breather';
+    breatherT = RULES.breather;
+    bannerMain = 'Wave ' + (waveIndex + 1) + ' clear!';
+  }
+
+  function runBackstop() {
+    if (ended) return;
+    backstopUsed = true;
+    var i;
+    for (i = 0; i < aliens.length; i++) {
+      if (aliens[i].carrying) loseHuman(aliens[i].carrying, false);
+      aliens[i].carrying = null;
+      aliens[i].dead = true;
+    }
+    aliens.length = 0;
+    warnings.length = 0;
+    for (i = 0; i < humans.length; i++) {
+      var st = humans[i].state;
+      if (st === 'chute' || st === 'carried') loseHuman(humans[i], true);
+    }
+    if (integrity <= 0) endLevel('ship');
+    else endLevel('clear');
+  }
+
+  function logLevelBot(cleared) {
+    if (!botMode) return;
+    var line = 'bot=' + botMode +
+      ' level=' + levelId +
+      ' result=' + (cleared ? 'win' : 'lose') +
+      ' cause=' + (cleared ? 'level-clear' : 'ship-down') +
+      ' time=' + time.toFixed(1) +
+      ' score=' + score +
+      ' stars=' + stars +
+      ' saved=' + savedN +
+      ' lost=' + lostN +
+      ' kills=' + kills +
+      ' hits=' + hits +
+      ' perfect=' + (perfectBonus ? 1 : 0) +
+      ' nohit=' + (nohitBonus ? 1 : 0);
+    console.log(line);
+    botEl.textContent = line;
+  }
+
+  function showWrap(cleared) {
+    overlayEl.hidden = false;
+    hintEl.hidden = true;
+    hintEl.classList.add('gone');
+    if (levelListEl) levelListEl.hidden = true;
+    titleEl.className = 'compact';
+    line1El.className = '';
+    statsEl.className = cleared ? 'dense' : '';
+    actionBtn.hidden = false;
+    if (levelsBtn) levelsBtn.hidden = false;
+    if (!cleared) {
+      phase = 'down';
+      titleEl.textContent = 'Ship down!';
+      line1El.textContent = 'Wave ' + (waveIndex + 1) + ' of ' + (schedule.length || 1);
+      line2El.textContent = 'Score ' + score;
+      statsEl.textContent = '';
+      actionBtn.textContent = 'Try again';
+      if (nextBtn) nextBtn.hidden = true;
+      sndOver();
+      return;
+    }
+    phase = 'wrap';
+    var survived = stars === 0;
+    titleEl.textContent = survived ? 'Night survived' : 'Night clear!';
+    line1El.className = 'stars';
+    line1El.textContent = starGlyph(stars);
+    line2El.textContent = '';
+    var lines = [
+      'Humans saved ' + savedN + ' of ' + levelDef.humans,
+      'Ships destroyed ' + kills,
+      'Perfect Rescue ' + (perfectBonus ? '+' + perfectBonus : '-'),
+      'No-Hit ' + (nohitBonus ? '+' + nohitBonus : '-'),
+      'Score ' + score,
+      'Best score ' + bestScore
+    ];
+    if (newBest) lines.push('New best!');
+    statsEl.textContent = lines.join('\n');
+    actionBtn.textContent = 'Play again';
+    if (nextBtn) {
+      nextBtn.hidden = false;
+      nextBtn.disabled = true;
+      nextBtn.textContent = 'Next night\nComing soon';
+      nextBtn.setAttribute('data-unlocked', stars >= 1 ? '1' : '0');
+    }
+    sndWin();
+  }
+
+  function endLevel(kind) {
+    if (ended) return;
+    ended = true;
+    var cleared = kind === 'clear' && integrity > 0;
+    var total = levelDef && levelDef.humans ? levelDef.humans : humans.length;
+    stars = starCount(savedN, total, cleared);
+    perfectBonus = 0;
+    nohitBonus = 0;
+    var perfect = cleared && savedN === total && lostN === 0;
+    var nohit = cleared && hits === 0;
+    if (perfect) {
+      perfectBonus = RULES.perfect;
+      score += perfectBonus;
+    }
+    if (nohit) {
+      nohitBonus = RULES.noHit;
+      score += nohitBonus;
+    }
+    var prev = 0;
+    var prevRec = saveData.levels[String(levelId)];
+    if (prevRec && typeof prevRec.score === 'number') prev = prevRec.score;
+    newBest = score > prev;
+    if (score > bestScore) bestScore = score;
+    rememberResult(cleared, stars, perfect, nohit);
+    warnings.length = 0;
+    shots.length = 0;
+    aliens.length = 0;
+    bombs.length = 0;
+    fragments.length = 0;
+    bannerMain = '';
+    showWrap(cleared);
+    logLevelBot(cleared);
+    syncHud();
+  }
+
+  function hurtShipLevel(force) {
+    if (ended || phase !== 'play') return;
+    if (!force) {
+      if (invuln > 0) return;
+      if (subphase !== 'wave') return;
+    }
+    hits += 1;
+    integrity -= 1;
+    invuln = 0.8;
+    spark(shipX, SHIP_Y, 'hit');
+    sndHit();
+    if (integrity <= 0) endLevel('ship');
+  }
+
+  function buildDots() {
+    if (!humansEl) return;
+    humansEl.innerHTML = '';
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      var d = document.createElement('span');
+      d.className = 'dot';
+      humansEl.appendChild(d);
+    }
+  }
+
+  function resetLevelRound() {
+    if (!levelDef || !levelDef.waves) return;
+    roundIndex += 1;
+    ended = false;
+    time = 0;
+    score = 0;
+    savedN = 0;
+    lostN = 0;
+    kills = 0;
+    hits = 0;
+    savePoints = 0;
+    killPoints = 0;
+    perfectBonus = 0;
+    nohitBonus = 0;
+    stars = 0;
+    integrity = 3;
+    invuln = 0;
+    shipX = W / 2;
+    fixedDir = 1;
+    fireCd = 0.25;
+    shakeT = 0;
+    shakeMag = 0;
+    waveIndex = 0;
+    waveTime = 0;
+    subphase = 'arm';
+    breatherT = 0;
+    clearBeatT = 0;
+    bannerMain = '';
+    niceT = 0;
+    gotNice = false;
+    airGrabs = 0;
+    lostHow = { edge: 0, ground: 0, exit: 0 };
+    backstopUsed = false;
+    wave1ClearAt = null;
+    newBest = false;
+    speedBad = [];
+    maxCarrySeen = 0;
+    minOtherSeen = 1e9;
+    otherSeen = 0;
+    freeze = false;
+    sloppyQ = [];
+    warnings = [];
+    reseed((baseSeed + (roundIndex - 1) * 9973) >>> 0);
+    buildSchedule();
+    hideHome = rnd() < 0.5 ? minX() : maxX();
+    aliens.length = 0;
+    fragments.length = 0;
+    bombs.length = 0;
+    shots.length = 0;
+    clearParts();
+    floaters.length = 0;
+    buildDots();
+    phase = 'play';
+    overlayEl.hidden = true;
+    if (levelListEl) levelListEl.hidden = true;
+    if (levelsBtn) levelsBtn.hidden = true;
+    if (nextBtn) nextBtn.hidden = true;
+    hintEl.hidden = false;
+    hintEl.classList.remove('gone');
+    botEl.textContent = '';
+    titleEl.textContent = '';
+    titleEl.className = '';
+    line1El.textContent = '';
+    line1El.className = '';
+    line2El.textContent = '';
+    statsEl.textContent = '';
+    statsEl.className = '';
+    syncHud();
+  }
+
+  function beginLevel(n) {
+    var def = null;
+    var i;
+    for (i = 0; i < LEVELS.length; i++) if (LEVELS[i].id === n) def = LEVELS[i];
+    if (!def || def.locked || !def.waves) {
+      showLocked(def ? def.id : n);
+      return;
+    }
+    levelId = def.id;
+    levelDef = def;
+    chosenLevel = def.id;
+    applyStoredBest();
+    resetLevelRound();
+  }
+
+  function renderLevelCards() {
+    if (!levelListEl) return;
+    levelListEl.innerHTML = '';
+    var i;
+    for (i = 0; i < LEVELS.length; i++) {
+      var def = LEVELS[i];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'level-card';
+      btn.setAttribute('data-level', String(def.id));
+      var name = document.createElement('span');
+      name.className = 'lc-name';
+      name.textContent = def.id + ' ' + def.name;
+      var meta = document.createElement('span');
+      meta.className = 'lc-meta';
+      if (def.locked || !def.waves) {
+        btn.disabled = true;
+        meta.textContent = 'Coming soon';
+      } else {
+        btn.className = 'level-card playable';
+        var rec = saveData.levels[String(def.id)];
+        meta.textContent = rec ? (starGlyph(rec.stars) + '  Best ' + rec.score) : '';
+      }
+      btn.appendChild(name);
+      btn.appendChild(meta);
+      levelListEl.appendChild(btn);
+    }
+  }
+
+  function showSelect() {
+    phase = 'select';
+    ended = false;
+    overlayEl.hidden = false;
+    hintEl.hidden = true;
+    titleEl.className = '';
+    line1El.className = '';
+    statsEl.className = '';
+    titleEl.textContent = 'Lifeline';
+    line1El.textContent = 'Pick a night.';
+    line2El.textContent = '';
+    statsEl.textContent = '';
+    actionBtn.hidden = true;
+    if (levelsBtn) levelsBtn.hidden = true;
+    if (nextBtn) nextBtn.hidden = true;
+    if (bannerEl) bannerEl.hidden = true;
+    if (calloutEl) calloutEl.hidden = true;
+    renderLevelCards();
+    if (levelListEl) levelListEl.hidden = false;
+    botEl.textContent = '';
+    if (hudEl) hudEl.hidden = true;
+    stageEl.setAttribute('data-phase', phase);
+  }
+
+  function showLocked(n) {
+    phase = 'locked';
+    overlayEl.hidden = false;
+    hintEl.hidden = true;
+    titleEl.className = 'compact';
+    line1El.className = '';
+    titleEl.textContent = 'Coming soon';
+    var def = null;
+    var i;
+    var id = n || lockedLevel || 2;
+    for (i = 0; i < LEVELS.length; i++) if (LEVELS[i].id === id) def = LEVELS[i];
+    line1El.textContent = def ? def.name : ('Level ' + id);
+    line2El.textContent = 'This night is not built yet.';
+    statsEl.textContent = '';
+    actionBtn.hidden = false;
+    actionBtn.textContent = 'Levels';
+    if (levelListEl) levelListEl.hidden = true;
+    if (levelsBtn) levelsBtn.hidden = true;
+    if (nextBtn) nextBtn.hidden = true;
+    if (botMode) {
+      var line = 'bot=' + botMode + ' level=' + id + ' result=skip cause=not-built-yet';
+      console.log(line);
+      botEl.textContent = line;
+    }
+  }
+
+  function onLevelClick() {
+    if (phase === 'title') { showSelect(); return; }
+    if (phase === 'locked') { showSelect(); return; }
+    if (phase === 'wrap' || phase === 'down') resetLevelRound();
+  }
+
+  function bindLevelUi() {
+    if (levelsBtn) {
+      levelsBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (gameMode === 'classic') return;
+        ensureAudio();
+        showSelect();
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', function (e) { e.stopPropagation(); });
+    }
+    if (levelListEl) {
+      levelListEl.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (!btn || btn.disabled) return;
+        var n = parseInt(btn.getAttribute('data-level'), 10);
+        if (!n) return;
+        ensureAudio();
+        beginLevel(n);
+      });
+    }
+  }
+
+  function predictLanding(h) {
+    var y = h.y;
+    var base = h.baseX;
+    var age = h.age;
+    var phaseN = h.phase;
+    var fall = fallSpeed();
+    var guard = 0;
+    while (y < SHIP_TOP && guard < 900) {
+      var ramp = age >= 0.3 ? 1 : age / 0.3;
+      var vy = fall * (0.2 + 0.8 * ramp);
+      y += vy * STEP;
+      base += h.drift * STEP;
+      age += STEP;
+      phaseN += 1.7 * STEP;
+      guard += 1;
+    }
+    return clamp(base + Math.sin(phaseN) * swayAmp(), minX(), maxX());
+  }
+
+  function leadX(a) {
+    var shotT = Math.max(0, (SHIP_TOP - a.y) / SHOT_SPEED);
+    return clamp(a.x + a.vx * shotT, minX(), maxX());
+  }
+
+  function levelChaseX() {
+    var chute = null;
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      var h = humans[i];
+      if (h.state !== 'chute') continue;
+      if (!chute || h.y > chute.y) chute = h;
+    }
+    if (chute) return predictLanding(chute);
+    var best = null;
+    var bestD = 1e9;
+    for (i = 0; i < aliens.length; i++) {
+      var a = aliens[i];
+      if (a.dead || !a.carrying) continue;
+      var d = Math.hypot(a.x - shipX, a.y - SHIP_Y);
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    if (best) return leadX(best);
+    return shipX;
+  }
+
+  function stallAim() {
+    var best = null;
+    var bestN = -1;
+    var i;
+    for (i = 0; i < aliens.length; i++) {
+      var a = aliens[i];
+      if (a.dead || !a.carrying) continue;
+      if ((a.serial || 0) >= bestN) {
+        bestN = a.serial || 0;
+        best = a;
+      }
+    }
+    if (!best) return shipX;
+    return leadX(best);
+  }
+
+  function catchImminentLevel() {
+    var catchHalf = VIS_HALF + 12;
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      var h = humans[i];
+      if (h.state !== 'chute') continue;
+      if (Math.abs(h.x - shipX) <= catchHalf && h.y > SHIP_TOP - 48 && h.y < SHIP_TOP + 24) return true;
+    }
+    return false;
+  }
+
+  function levelThreatXs() {
+    var list = [];
+    var i;
+    for (i = 0; i < aliens.length; i++) {
+      var a = aliens[i];
+      if (a.dead || !a.dangerous) continue;
+      if (a.vy < 40) continue;
+      var t = (SHIP_Y - a.y) / a.vy;
+      if (t < 0 || t > 0.9) continue;
+      list.push(a.x + a.vx * t);
+    }
+    for (i = 0; i < bombs.length; i++) {
+      if (bombs[i].y < SHIP_Y && SHIP_Y - bombs[i].y < 240) list.push(bombs[i].x);
+    }
+    for (i = 0; i < fragments.length; i++) {
+      var f = fragments[i];
+      if (f.y >= SHIP_Y || SHIP_Y - f.y > 220) continue;
+      var lead = f.vy > 30 ? (SHIP_Y - f.y) / f.vy : 0.12;
+      list.push(f.x + f.vx * Math.max(0, lead));
+    }
+    return list;
+  }
+
+  function dodgeLevel(anchor) {
+    var impacts = levelThreatXs();
+    if (!impacts.length) return anchor;
+    function blocked(x) {
+      var n;
+      for (n = 0; n < impacts.length; n++) {
+        if (Math.abs(x - impacts[n]) < 42) return true;
+      }
+      return false;
+    }
+    if (!blocked(anchor)) return anchor;
+    var shifts = [84, -84, 120, -120, 160, -160];
+    var s;
+    for (s = 0; s < shifts.length; s++) {
+      var x = clamp(anchor + shifts[s], minX(), maxX());
+      if (!blocked(x)) return x;
+    }
+    return clamp(anchor - 84, minX(), maxX());
+  }
+
+  function sloppyAim() {
+    var now = levelChaseX();
+    sloppyQ.push(now);
+    var lag = Math.round(0.35 / STEP);
+    if (sloppyQ.length <= lag) return shipX;
+    return sloppyQ.shift();
+  }
+
+  function levelControl(dt) {
+    var mode = botMode === 'laststand' ? 'hide' : botMode;
+    if (mode === 'idle') return;
+    if (mode === 'fixed') {
+      shipX += fixedDir * (W / 2.5) * dt;
+      if (shipX >= maxX()) {
+        shipX = maxX();
+        fixedDir = -1;
+      } else if (shipX <= minX()) {
+        shipX = minX();
+        fixedDir = 1;
+      }
+      return;
+    }
+    var target = null;
+    if (mode === 'hide') target = dodgeLevel(hideHome);
+    else if (mode === 'stall') target = stallAim();
+    else if (mode === 'defend') target = dodgeLevel(stallAim());
+    else if (mode === 'sloppy') target = sloppyAim();
+    else if (mode === 'chase') target = levelChaseX();
+    else if (mode === 'react') {
+      var rescue = levelChaseX();
+      target = catchImminentLevel() ? rescue : dodgeLevel(rescue);
+    } else if (pointerHeld) target = pointerTarget;
+    else if (keyLeft && !keyRight) target = shipX - MOVE_SPEED * dt;
+    else if (keyRight && !keyLeft) target = shipX + MOVE_SPEED * dt;
+    else return;
+    slideTo(target, dt, MOVE_SPEED);
+  }
+
+  function levelFire(dt) {
+    fireCd -= dt;
+    if (fireCd <= 0) {
+      shots.push({
+        x: shipX,
+        y: SHIP_TOP,
+        prevY: SHIP_TOP,
+        w: 4,
+        h: 16,
+        vy: SHOT_SPEED
+      });
+      fireCd += FIRE_EVERY;
+      if (fireCd < 0) fireCd = FIRE_EVERY;
+      sndShot();
+    }
+  }
+
+  function updateLevel(dt) {
+    if (phase !== 'play' || ended) return;
+    time += dt;
+    if (invuln > 0) invuln -= dt;
+    if (niceT > 0) niceT -= dt;
+    if (savedN >= 1 || time >= 5) hintEl.classList.add('gone');
+    if (time >= RULES.backstop) {
+      runBackstop();
+      updatePresentation(dt);
+      return;
+    }
+    levelControl(dt);
+    levelFire(dt);
+    stepShots(dt);
+    if (subphase === 'arm' && time >= armDelay()) {
+      subphase = 'wave';
+      waveTime = 0;
+    }
+    if (subphase === 'breather') {
+      breatherT -= dt;
+      if (RULES.breather - breatherT >= 1.2) {
+        var nxt = schedule[waveIndex + 1];
+        bannerMain = nxt ? nxt.name : '';
+      }
+      if (breatherT <= 0) {
+        waveIndex += 1;
+        waveTime = 0;
+        subphase = 'wave';
+        bannerMain = '';
+      }
+    } else if (subphase === 'clearbeat') {
+      clearBeatT -= dt;
+      if (clearBeatT <= 0) {
+        endLevel('clear');
+        updatePresentation(dt);
+        return;
+      }
+    }
+    if (subphase === 'wave') {
+      waveTime += dt;
+      spawnDue(dt);
+      stepLevelAliens(dt);
+      if (ended) { updatePresentation(dt); return; }
+      collideLevel();
+      if (ended) { updatePresentation(dt); return; }
+      stepChutes(dt);
+      if (ended) { updatePresentation(dt); return; }
+      purgeAliens();
+      if (!ended && waveReady()) onWaveCleared();
+    }
+    updatePresentation(dt);
+    if (!ended && integrity <= 0) endLevel('ship');
+  }
+
+  function drawHuman(h, parachute) {
+    var x = h.x;
+    var y = h.y;
+    if (parachute) {
+      ctx.fillStyle = h.color;
+      drawRect(x - 11, y - 28, 22, 6);
+      drawRect(x - 9, y - 24, 4, 5);
+      drawRect(x + 5, y - 24, 4, 5);
+      ctx.fillStyle = '#fff6ea';
+      drawRect(x - 1, y - 22, 2, 12);
+    }
+    ctx.fillStyle = '#fff6ea';
+    drawRect(x - 4, y - 10, 8, 7);
+    ctx.fillStyle = h.color;
+    drawRect(x - 5, y - 3, 10, 6);
+    ctx.fillStyle = '#fff6ea';
+    drawRect(x - 4, y + 3, 3, 5);
+    drawRect(x + 1, y + 3, 3, 5);
+  }
+
+  function drawWarnings() {
+    var i;
+    for (i = 0; i < warnings.length; i++) {
+      var w = warnings[i];
+      var pulse = 0.45 + 0.55 * Math.abs(Math.sin(w.age * 16));
+      var x = w.side < 0 ? 0 : W - 34;
+      ctx.globalAlpha = 0.55 + 0.45 * pulse;
+      ctx.fillStyle = '#ff7a1a';
+      ctx.fillRect(x, 64, 34, 300);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fff6ea';
+      if (w.side < 0) {
+        drawRect(8, 170, 22, 8);
+        drawRect(22, 158, 10, 32);
+      } else {
+        drawRect(W - 30, 170, 22, 8);
+        drawRect(W - 32, 158, 10, 32);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawLevel() {
+    fitCanvas();
+    var ox = 0;
+    var oy = 0;
+    var i;
+    if (shakeT > 0) {
+      var k = shakeMag * (shakeT / 0.12);
+      ox = Math.sin(backdropTime * 92) * k;
+      oy = Math.cos(backdropTime * 71) * k;
+    }
+    ctx.setTransform(baseScaleX, 0, 0, baseScaleY, ox * baseScaleX, oy * baseScaleY);
+    ctx.clearRect(-20, -20, W + 40, H + 40);
+    drawSky();
+    drawGround();
+    if (phase === 'title' || phase === 'select' || phase === 'locked') {
+      for (i = 0; i < villagers.length; i++) {
+        var st = villagers[i].state;
+        if (st === 'walk' || st === 'beam' || st === 'carried' || st === 'fall') drawVillager(villagers[i]);
+      }
+    } else {
+      drawWarnings();
+      for (i = 0; i < humans.length; i++) {
+        if (humans[i].state === 'chute') drawHuman(humans[i], true);
+      }
+      for (i = 0; i < aliens.length; i++) {
+        var a = aliens[i];
+        if (a.dead) continue;
+        if (a.carrying && a.carrying.state !== 'saved' && a.carrying.state !== 'lost') drawHuman(a.carrying, false);
+        drawAlien(a);
+      }
+    }
+    for (i = 0; i < bombs.length; i++) {
+      var b = bombs[i];
+      ctx.fillStyle = '#ff7a1a';
+      drawRect(b.x - 5, b.y - 6, 10, 12);
+      ctx.fillStyle = '#fff6ea';
+      drawRect(b.x - 2, b.y - 3, 4, 4);
+    }
+    for (i = 0; i < fragments.length; i++) {
+      var f = fragments[i];
+      ctx.fillStyle = '#c6ff3a';
+      drawRect(f.x - 5, f.y - 5, 10, 10);
+      ctx.fillStyle = '#fff6ea';
+      drawRect(f.x - 2, f.y - 2, 4, 4);
+    }
+    ctx.fillStyle = '#ffc233';
+    for (i = 0; i < shots.length; i++) {
+      var s = shots[i];
+      drawRect(s.x - s.w / 2, s.y, s.w, s.h);
+    }
+    drawPlayer();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var heavy = partLive.length > 280;
+    for (i = 0; i < partLive.length; i++) {
+      var p = partLive[i];
+      var alpha = p.life / p.max;
+      if (alpha < 0) alpha = 0;
+      ctx.fillStyle = p.color;
+      if (!p.flash && !heavy) {
+        ctx.globalAlpha = alpha * 0.45;
+        drawRect(p.px, p.py, p.size, p.size);
+      }
+      ctx.globalAlpha = p.flash ? (alpha > 1 ? 1 : alpha) : alpha;
+      if (p.flash) drawRect(p.x - 3, p.y - 3, p.size + 6, p.size + 6);
+      else drawRect(p.x, p.y, p.size, p.size);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.font = '700 16px sans-serif';
+    ctx.textAlign = 'center';
+    for (i = 0; i < floaters.length; i++) {
+      var fl = floaters[i];
+      ctx.globalAlpha = Math.max(0, fl.life / fl.max);
+      ctx.fillStyle = fl.color;
+      ctx.fillText(fl.text, Math.round(fl.x), Math.round(fl.y));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function syncHudLevel() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(bestScore);
+    if (waveLineEl) {
+      var total = schedule && schedule.length ? schedule.length : (levelDef && levelDef.waves ? levelDef.waves.length : 3);
+      var n = waveIndex + 1;
+      if (n < 1) n = 1;
+      if (n > total) n = total;
+      waveLineEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
+      waveLineEl.textContent = 'Wave ' + n + '/' + total;
+    }
+    if (villageEl) villageEl.hidden = true;
+    if (humansEl) humansEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
+    var dots = humansEl ? humansEl.children : [];
+    var i;
+    for (i = 0; i < dots.length; i++) {
+      var h = humans[i];
+      var cls = 'dot';
+      if (h && h.state === 'saved') cls = 'dot saved';
+      else if (h && h.state === 'lost') cls = 'dot lost';
+      dots[i].className = cls;
+    }
+    for (i = 0; i < hmarks.length; i++) hmarks[i].className = i < integrity ? 'hmark on' : 'hmark';
+    hudEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
+    stageEl.setAttribute('data-phase', phase);
+    if (bannerEl) {
+      if (bannerMain && phase === 'play') {
+        bannerEl.hidden = false;
+        bannerEl.textContent = bannerMain;
+      } else bannerEl.hidden = true;
+    }
+    if (calloutEl) {
+      if (niceT > 0 && phase === 'play') {
+        calloutEl.hidden = false;
+        calloutEl.textContent = 'Nice save!';
+      } else calloutEl.hidden = true;
+    }
+  }
+
+  function skipToWave(n) {
+    if (gameMode === 'classic' || phase !== 'play') return false;
+    n = Math.floor(n);
+    if (n > schedule.length) {
+      if (integrity <= 0) endLevel('ship');
+      else endLevel('clear');
+      return true;
+    }
+    if (n < 1) n = 1;
+    var i;
+    for (i = 0; i < aliens.length; i++) {
+      if (aliens[i].carrying) loseHuman(aliens[i].carrying, false);
+      aliens[i].dead = true;
+    }
+    aliens.length = 0;
+    warnings.length = 0;
+    for (i = 0; i < humans.length; i++) {
+      if (humans[i].state === 'chute') loseHuman(humans[i], true);
+    }
+    waveIndex = n - 1;
+    waveTime = 0;
+    subphase = 'wave';
+    bannerMain = '';
+    var w;
+    for (w = 0; w < waveIndex; w++) {
+      var items = schedule[w].items;
+      for (i = 0; i < items.length; i++) {
+        items[i].spawned = true;
+        items[i].warned = true;
+      }
+    }
+    return true;
+  }
+
+  function testSpawnCarrier(opts) {
+    opts = opts || {};
+    if (phase !== 'play') return -1;
+    var h = null;
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      if (humans[i].state === 'pending') { h = humans[i]; break; }
+    }
+    if (!h) {
+      h = makeHuman(humans.length);
+      humans.push(h);
+      buildDots();
+    }
+    var dir = (opts.dir === 'R' || opts.dir === -1) ? -1 : 1;
+    var speed = typeof opts.speed === 'number' ? opts.speed : 48;
+    var y = typeof opts.y === 'number' ? opts.y : (typeof opts.lane === 'number' ? opts.lane : 180);
+    var x = typeof opts.x === 'number' ? opts.x : (dir > 0 ? -marginPx() : W + marginPx());
+    launchCarrierAt(h, x, y, dir, speed, opts.hp || 1);
+    return h.id;
+  }
+
+  function testSpawnDart(opts) {
+    opts = opts || {};
+    if (phase !== 'play') return false;
+    var item = {
+      kind: 'dart',
+      grab: !!opts.grab,
+      side: opts.side || 'L',
+      lane: typeof opts.y === 'number' ? opts.y : (opts.lane || 120),
+      t: 0
+    };
+    var a = launchDart(item);
+    if (!a) return false;
+    if (typeof opts.x === 'number') a.x = opts.x;
+    if (typeof opts.y === 'number') a.y = opts.y;
+    if (typeof opts.vx === 'number') a.vx = opts.vx;
+    if (typeof opts.vy === 'number') a.vy = opts.vy;
+    a.speed = Math.hypot(a.vx, a.vy);
+    if (opts.grab === false) a.grab = false;
+    return true;
+  }
+
+  function attachLevelSnap(snap) {
+    var plan = [];
+    var w, i;
+    if (levelDef && levelDef.waves) {
+      for (w = 0; w < levelDef.waves.length; w++) {
+        var ships = levelDef.waves[w].ships || [];
+        for (i = 0; i < ships.length; i++) plan.push(ships[i].kind);
+      }
+    }
+    snap.level = levelId;
+    snap.waveIndex = waveIndex;
+    snap.waveCount = schedule.length;
+    snap.waveTime = Math.round(waveTime * 1000) / 1000;
+    snap.subphase = subphase;
+    snap.humans = humans.map(function (h) {
+      return {
+        id: h.id,
+        state: h.state,
+        x: Math.round(h.x * 10) / 10,
+        y: Math.round(h.y * 10) / 10,
+        releaseY: Math.round((h.releaseY || 0) * 10) / 10
+      };
+    });
+    var carriers = [];
+    var darts = [];
+    for (i = 0; i < aliens.length; i++) {
+      var a = aliens[i];
+      if (a.dead || !a.levelShip) continue;
+      var row = {
+        x: Math.round(a.x * 10) / 10,
+        y: Math.round(a.y * 10) / 10,
+        speed: Math.round((a.speed || 0) * 1000) / 1000,
+        vx: Math.round(a.vx * 10) / 10,
+        vy: Math.round(a.vy * 10) / 10,
+        carrying: !!a.carrying,
+        grab: !!a.grab,
+        dangerous: !!a.dangerous
+      };
+      if (a.carrying || a.role === 'carrier') carriers.push(row);
+      else darts.push(row);
+    }
+    snap.carriers = carriers;
+    snap.darts = darts;
+    snap.saved = savedN;
+    snap.lost = lostN;
+    snap.kills = kills;
+    snap.hits = hits;
+    snap.scoreParts = {
+      saves: savePoints,
+      kills: killPoints,
+      perfect: perfectBonus,
+      nohit: nohitBonus
+    };
+    snap.stars = stars;
+    snap.airGrabs = airGrabs;
+    snap.lostHow = { edge: lostHow.edge || 0, ground: lostHow.ground || 0, exit: lostHow.exit || 0 };
+    snap.backstop = backstopUsed;
+    snap.wave1ClearAt = wave1ClearAt === null ? null : Math.round(wave1ClearAt * 1000) / 1000;
+    snap.banner = bannerMain;
+    snap.callout = niceT > 0 ? 'Nice save!' : '';
+    snap.speedBad = speedBad.slice();
+    snap.maxCarry = Math.round(maxCarrySeen * 1000) / 1000;
+    snap.minOther = otherSeen ? Math.round(minOtherSeen * 1000) / 1000 : null;
+    snap.plan = plan;
+    snap.nightSurvived = phase === 'wrap' && stars === 0;
+    snap.nextUnlocked = nextBtn ? nextBtn.getAttribute('data-unlocked') : '';
+    snap.humanTotal = levelDef ? levelDef.humans : humans.length;
+  }
+
+  function bootLevelBot() {
+    if (gameMode === 'locked') return;
+    if (phase === 'title') showSelect();
+    window.setTimeout(function () {
+      if (phase === 'select') beginLevel(1);
+    }, 200);
+  }
+
   function update(dt) {
+    if (gameMode !== 'classic') { updateLevel(dt); return; }
     if (phase !== 'play') return;
     time += dt;
     sinceCatch += dt;
@@ -1821,6 +3414,7 @@
   }
 
   function draw() {
+    if (gameMode !== 'classic') { drawLevel(); return; }
     fitCanvas();
     var ox = 0;
     var oy = 0;
@@ -1890,6 +3484,7 @@
   }
 
   function syncHud() {
+    if (gameMode !== 'classic') { syncHudLevel(); return; }
     scoreEl.textContent = String(score);
     bestEl.textContent = String(bestScore);
     var i;
@@ -1947,11 +3542,22 @@
     }
     if ((e.key === 'Enter' || e.key === ' ') && phase !== 'play') {
       if (e.target && e.target.id === 'mute') return;
+      if (gameMode !== 'classic') {
+        if (e.target && (e.target.id === 'action-levels' || e.target.id === 'action-next')) return;
+        if (e.target && e.target.classList && e.target.classList.contains('level-card')) return;
+        e.preventDefault();
+        if (phase === 'select') {
+          var card = levelListEl && levelListEl.querySelector('.level-card.playable');
+          if (card) card.click();
+        } else if (!actionBtn.hidden && !actionBtn.disabled) actionBtn.click();
+        return;
+      }
       e.preventDefault();
       actionBtn.click();
       return;
     }
     if (phase === 'play' && e.key === ' ') e.preventDefault();
+    if (gameMode !== 'classic') return;
     if (!testMode || phase !== 'play' || e.repeat) return;
     if (e.key === '1') spawnFalling('low');
     else if (e.key === '2') spawnFalling('mid');
@@ -2101,6 +3707,7 @@
 
   function hurtNow() {
     invuln = 0;
+    if (gameMode !== 'classic') { hurtShipLevel(true); return; }
     hurtShip();
   }
 
@@ -2143,7 +3750,7 @@
   }
 
   function snapshot() {
-    return {
+    var snap = {
       phase: phase,
       time: Math.round(time * 1000) / 1000,
       score: score,
@@ -2193,6 +3800,8 @@
       bot: botEl.textContent,
       hint: !hintEl.hidden && !hintEl.classList.contains('gone')
     };
+    if (gameMode !== 'classic') attachLevelSnap(snap);
+    return snap;
   }
 
   function pauseLoop() {
@@ -2260,15 +3869,22 @@
   }
 
   makeVillagers();
-  showTitle();
+  if (gameMode !== 'classic') {
+    saveData = loadSave();
+    applyStoredBest();
+  }
+  if (gameMode === 'locked') showLocked(lockedLevel);
+  else showTitle();
   updateMute();
   checkTurn();
   fitCanvas();
 
   actionBtn.addEventListener('click', function () {
     ensureAudio();
+    if (gameMode !== 'classic') { onLevelClick(); return; }
     resetRound();
   });
+  bindLevelUi();
   muteBtn.addEventListener('pointerdown', function (e) {
     e.stopPropagation();
     e.preventDefault();
@@ -2300,14 +3916,25 @@
 
   if (botMode) {
     window.setTimeout(function () {
-      if (phase === 'title') actionBtn.click();
+      if (gameMode === 'classic') {
+        if (phase === 'title') actionBtn.click();
+        return;
+      }
+      if (gameMode === 'locked') return;
+      bootLevelBot();
     }, 400);
   }
 
   if (testMode) {
     window.__lifeline = {
       snapshot: snapshot,
-      start: function () { actionBtn.click(); },
+      start: function () {
+        if (gameMode === 'classic') { actionBtn.click(); return; }
+        if (gameMode === 'locked') return;
+        if (phase === 'title') { showSelect(); return; }
+        if (phase === 'select') { beginLevel(chosenLevel || 1); return; }
+        if (!actionBtn.hidden && !actionBtn.disabled) actionBtn.click();
+      },
       fastForward: fastForward,
       pause: pauseLoop,
       resume: resumeLoop,
@@ -2329,7 +3956,13 @@
       hurt: hurtNow,
       wipe: wipeAll,
       keepWalkers: keepWalkers,
-      stressParticles: stressParticles
+      stressParticles: stressParticles,
+      setLevel: function (n) { chosenLevel = Math.floor(n) || 1; },
+      skipToWave: skipToWave,
+      spawnCarrier: testSpawnCarrier,
+      spawnDart: testSpawnDart,
+      resetSave: resetSave,
+      peekSave: peekSave
     };
   }
 

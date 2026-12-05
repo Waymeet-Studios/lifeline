@@ -17,19 +17,28 @@
         <div id="readout">
           <div id="score-line"><span id="score">0</span></div>
           <div id="best-line">Best <span id="best">0</span></div>
+          <div id="wave-line" hidden>Wave 1/3</div>
           <div id="marks">
             <div id="village" aria-label="Villagers left"></div>
+            <div id="humans" aria-label="Humans" hidden></div>
             <div id="hull" aria-label="Ship integrity"></div>
           </div>
         </div>
       </div>
       <p id="hint" hidden>Drag to slide. Shoot the ship, then catch the friend</p>
+      <p id="banner" hidden></p>
+      <p id="callout" hidden>Nice save!</p>
       <div id="overlay">
         <h1 id="title">Lifeline</h1>
         <p id="line1">Shoot the ship, catch the friend.</p>
         <p id="line2">Don't let them vanish into the sky.</p>
+        <div id="level-list" hidden></div>
         <p id="stats"></p>
-        <button id="action" type="button">Play</button>
+        <div id="actions">
+          <button id="action" type="button">Play</button>
+          <button id="action-levels" type="button" hidden>Levels</button>
+          <button id="action-next" type="button" hidden>Next night</button>
+        </div>
         <p id="bot-result"></p>
       </div>
       <div id="turn" role="status">Turn your phone</div>
