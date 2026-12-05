@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#070318">
+  <title>Lifeline</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="frame">
+    <div id="stage">
+      <canvas id="game" width="390" height="844"></canvas>
+      <button id="mute" type="button" aria-pressed="false" aria-label="Mute sound">Sound on</button>
+      <div id="hud" hidden>
+        <div id="readout">
+          <div id="score-line"><span id="score">0</span></div>
+          <div id="best-line">Best <span id="best">0</span></div>
+          <div id="marks">
+            <div id="village" aria-label="Villagers left"></div>
+            <div id="hull" aria-label="Ship integrity"></div>
+          </div>
+        </div>
+      </div>
+      <p id="hint" hidden>Drag to slide. Shoot the ship, then catch the friend</p>
+      <div id="overlay">
+        <h1 id="title">Lifeline</h1>
+        <p id="line1">Shoot the ship, catch the friend.</p>
+        <p id="line2">Don't let them vanish into the sky.</p>
+        <p id="stats"></p>
+        <button id="action" type="button">Play</button>
+        <p id="bot-result"></p>
+      </div>
+      <div id="turn" role="status">Turn your phone</div>
+    </div>
+  </div>
+  <script src="main.js"></script>
+</body>
+</html>

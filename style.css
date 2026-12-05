@@ -1,0 +1,235 @@
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #04010c;
+  color: #fff6ea;
+  font-family: sans-serif;
+  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+#frame {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+#stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 390 / 844));
+  width: min(100vw, calc(100dvh * 390 / 844));
+  height: min(100vh, calc(100vw * 844 / 390));
+  height: min(100dvh, calc(100vw * 844 / 390));
+  background: #070318;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#game {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#mute {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 8px;
+  z-index: 6;
+  width: auto;
+  min-width: 44px;
+  height: 48px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-family: sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #041014;
+  background: #7af6ff;
+  border: 3px solid #fff6ea;
+  border-radius: 6px;
+}
+
+#mute[aria-pressed="true"] {
+  color: #fff6ea;
+  background: #14081c;
+  border-color: #7af6ff;
+}
+
+#hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  padding: calc(8px + env(safe-area-inset-top)) 118px 0 12px;
+  pointer-events: none;
+}
+
+#hud[hidden] { display: none; }
+
+#score {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffc233;
+}
+
+#best-line {
+  margin-top: 2px;
+  font-size: 13px;
+  color: #fff6ea;
+}
+
+#marks {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+#village, #hull { display: flex; gap: 4px; }
+
+.vmark {
+  width: 10px;
+  height: 14px;
+  background: #3a2450;
+}
+
+.vmark.on { background: #c6ff3a; }
+
+.hmark {
+  width: 18px;
+  height: 10px;
+  background: #3a2450;
+  box-shadow: inset 0 0 0 1px #ffc233;
+}
+
+.hmark.on { background: #ffc233; }
+
+#hint {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 240px;
+  z-index: 2;
+  margin: 0;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.3;
+  color: #fff6ea;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.6s linear;
+}
+
+#hint.gone { opacity: 0; }
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: calc(24px + env(safe-area-inset-top)) 22px 24px;
+  background: rgba(5, 1, 16, 0.72);
+}
+
+#overlay[hidden] { display: none; }
+
+#title {
+  margin: 0 0 10px;
+  max-width: 100%;
+  font-size: 52px;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  color: #ffc233;
+  text-shadow: 4px 4px 0 #ff2d95;
+}
+
+#line1, #line2, #stats, #bot-result {
+  margin: 0;
+  max-width: 320px;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+#line1 { margin-top: 4px; }
+
+#line2 { margin-top: 4px; color: #7af6ff; }
+
+#stats {
+  margin-top: 12px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffc233;
+}
+
+#action {
+  margin-top: 20px;
+  min-width: 200px;
+  min-height: 56px;
+  padding: 12px 28px;
+  font-family: sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  color: #1a0a00;
+  background: #ffc233;
+  border: 4px solid #fff6ea;
+  border-radius: 8px;
+  box-shadow: 4px 4px 0 #ff2d95;
+}
+
+#action:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 #ff2d95;
+}
+
+#action:focus-visible, #mute:focus-visible {
+  outline: 3px solid #2ef5e6;
+  outline-offset: 2px;
+}
+
+#bot-result {
+  min-height: 1.2em;
+  margin-top: 14px;
+  font-size: 13px;
+  color: #c6ff3a;
+}
+
+#turn {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 700;
+  background: #04010c;
+  color: #ffc233;
+}
+
+#turn.show { display: flex; }
