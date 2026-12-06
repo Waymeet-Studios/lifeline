@@ -22,28 +22,34 @@
      Presses Play, then slides back and forth. One full field width takes
      about 2.5 seconds. It reverses at the edges and does not react.
    ?bot=chase
-     Level mode: slides under the lowest parachuting human, else under the
-     nearest carrier. It does not dodge.
+     Level mode: slides under a drifting astronaut and fires the net, else
+     under the nearest carrier. It does not dodge.
      Classic: slides toward a falling villager, else a carrier that is holding
      one. It does not dodge.
    ?bot=stall
      Level mode: sits under the newest carrier and shoots it. It does not
-     chase a falling human and it does not dodge.
+     fire the net and it does not dodge.
      Classic: stays under the newest Hook that has not grabbed yet.
    ?bot=laststand
      Classic: sits under the last walking villager and steps aside for bombs
      and Darts.
      Level mode: same movement as hide.
    ?bot=react
-     Level mode: the chase path, but it steps aside for a Dart, bomb, or
-     fragment unless a catch is about to happen.
+     Level mode: the chase path, and it steps aside for threats. It fires
+     the net when the shot lines up with a drifting astronaut.
      Classic: the chase path, and it dodges bombs, Darts, and fragments.
    ?bot=sloppy
-     Level mode. Chase, but it sees the world 0.35 seconds late.
+     Level mode. Chase, but it sees the world 0.35 seconds late. It fires
+     the net.
    ?bot=defend
-     Level mode. Stall, plus stepping aside for Darts.
+     Level mode. Stall, plus stepping aside for threats. It does not fire
+     the net.
    ?bot=hide
-     Level mode. Parks in a corner picked by the seed and steps aside for Darts.
+     Level mode. Parks in a corner picked by the seed and steps aside for
+     threats. It does not fire the net.
+   ?bot=camp
+     Level mode only. Stands at center, steps aside for threats, and fires
+     the net whenever the line is home. It does not chase.
 
    ?seed=12345
      Pins the first round. The next Play again uses the next seed in the series.
@@ -81,7 +87,7 @@
   var V_GRAV = 400;
   var HOVER_GAP = 118;
   var P_GRAV = 720;
-  var PART_CAP = 500;
+  var PART_CAP = 499;
   var HOOK_APPROACH = 640;
   var SHELL_APPROACH = 460;
   var SHARD_APPROACH = 360;
@@ -97,7 +103,7 @@
     saveLow: 100,
     saveMid: 150,
     saveTop: 200,
-    kill: 10,
+    kill: 4,
     perfect: 300,
     noHit: 300,
     maxCarry: 60,
@@ -105,7 +111,7 @@
     breather: 2.5,
     arm: 0.8,
     clearBeat: 1.2,
-    backstop: 120,
+    backstop: 230,
     sway: 12,
     grabRadius: 30,
     snatchSpeed: 60,
@@ -116,6 +122,64 @@
     margin: 28
   };
 
+  function buildNightWaves() {
+    function combat(t, n) {
+      var cycle = ['dart', 'strafer', 'shard', 'rain', 'dart', 'gunner', 'strafer', 'shard', 'shell', 'dartgrab'];
+      var typ = cycle[n % cycle.length];
+      var side = (n % 2) ? 'R' : 'L';
+      var lane = 78 + (n % 7) * 30;
+      var tt = Math.round(t * 10) / 10;
+      if (typ === 'dart' || typ === 'dartgrab') {
+        return { t: tt, kind: 'dart', grab: typ === 'dartgrab', side: side, lane: 110 + (n % 5) * 34, speed: typ === 'dartgrab' ? 340 : 360 };
+      }
+      if (typ === 'gunner') return { t: tt, kind: 'gunner', side: side, lane: lane, speed: 140, hp: 2 };
+      if (typ === 'strafer') return { t: tt, kind: 'strafer', side: side, lane: 96 + (n % 4) * 28, speed: 220 };
+      if (typ === 'shell') return { t: tt, kind: 'shell', side: side, lane: lane, speed: 120, hp: 2 };
+      if (typ === 'rain') return { t: tt, kind: 'rain', side: side, lane: 64 + (n % 3) * 22, speed: 130, hp: 2 };
+      return { t: tt, kind: 'shard', side: side, lane: lane, speed: 160 };
+    }
+    function wave(duration, step, carriers, cSpeed, lanes) {
+      var ships = [];
+      var i;
+      for (i = 0; i < carriers.length; i++) {
+        ships.push({
+          t: carriers[i],
+          kind: 'carrier',
+          dir: i % 2 ? 'R' : 'L',
+          lane: lanes[i % lanes.length],
+          speed: cSpeed
+        });
+        ships.push({
+          t: Math.round((carriers[i] + 6.2) * 10) / 10,
+          kind: 'dart',
+          grab: true,
+          side: i % 2 ? 'L' : 'R',
+          lane: 120 + (i % 3) * 40,
+          speed: 390
+        });
+      }
+      var t = 0.9;
+      var n = 0;
+      while (t < duration - 0.3) {
+        var near = false;
+        for (i = 0; i < carriers.length; i++) {
+          if (Math.abs(carriers[i] - t) < 0.55) near = true;
+        }
+        if (!near) ships.push(combat(t, n));
+        n += 1;
+        t += step;
+      }
+      ships.sort(function (a, b) { return a.t - b.t; });
+      return ships;
+    }
+    var lanes = [160, 210, 180, 240];
+    return [
+      { name: 'First Night', ships: wave(36, 1.7, [2, 11, 20, 30], 50, lanes) },
+      { name: 'First Night', ships: wave(50, 1.15, [4, 16, 28, 40], 54, lanes) },
+      { name: 'First Night', ships: wave(54, 1.05, [5, 18, 32, 44], 58, lanes) }
+    ];
+  }
+
   var LEVELS = [
     {
       id: 1,
@@ -123,44 +187,16 @@
       humans: 12,
       locked: false,
       fallSpeed: 110,
-      drift: 32,
       sway: 12,
-      dartSpeed: 145,
-      warnTime: 0.6,
+      dartSpeed: 400,
+      warnTime: 0,
       margin: 28,
       descend: 170,
-      waves: [
-        {
-          name: 'One at a time',
-          ships: [
-            { t: 1.0, kind: 'carrier', dir: 'L', lane: 150, speed: 48 },
-            { t: 8.0, kind: 'carrier', dir: 'R', lane: 190, speed: 48 },
-            { t: 15.0, kind: 'carrier', dir: 'L', lane: 150, speed: 48 },
-            { t: 22.0, kind: 'carrier', dir: 'R', lane: 220, speed: 48 }
-          ]
-        },
-        {
-          name: 'Two at once',
-          ships: [
-            { t: 1.0, kind: 'carrier', dir: 'L', lane: 150, speed: 54 },
-            { t: 1.0, kind: 'carrier', dir: 'R', lane: 240, speed: 54 },
-            { t: 9.0, kind: 'carrier', dir: 'R', lane: 160, speed: 54 },
-            { t: 9.0, kind: 'carrier', dir: 'L', lane: 250, speed: 54 }
-          ]
-        },
-        {
-          name: 'First Dart',
-          ships: [
-            { t: 1.0, kind: 'carrier', dir: 'L', lane: 160, speed: 60 },
-            { t: 4.0, kind: 'dart', grab: false, side: 'L', lane: 130 },
-            { t: 9.0, kind: 'carrier', dir: 'R', lane: 200, speed: 60 },
-            { t: 12.0, kind: 'dart', grab: true, side: 'R', lane: 110 },
-            { t: 17.0, kind: 'carrier', dir: 'L', lane: 170, speed: 60 },
-            { t: 20.0, kind: 'dart', grab: true, side: 'L', lane: 150 },
-            { t: 25.0, kind: 'carrier', dir: 'R', lane: 230, speed: 60 }
-          ]
-        }
-      ]
+      drift: 64,
+      netSpeed: 560,
+      netReel: 720,
+      netRadius: 16,
+      waves: buildNightWaves()
     },
     { id: 2, name: 'Hard Shells', humans: 15, locked: true },
     { id: 3, name: 'Bomb Run', humans: 15, locked: true },
@@ -175,6 +211,8 @@
     shell: ['#d07bff', '#f4d9ff', '#8a4fd6', '#fff6ea'],
     shard: ['#c6ff3a', '#f4ffd0', '#2ef5e6', '#fff6ea'],
     rain: ['#7af6ff', '#e7fdff', '#2ef5e6', '#fff6ea'],
+    gunner: ['#2ef5e6', '#e7fdff', '#ffc233', '#fff6ea'],
+    strafer: ['#ff7a1a', '#ffd2a8', '#fff6ea', '#ffc233'],
     splat: ['#ff2d95', '#fff6ea', '#ff7a1a'],
     hit: ['#ffc233', '#fff6ea', '#ff7a1a']
   };
@@ -211,7 +249,7 @@
   }
   var botName = params.get('bot');
   var classicBotOk = botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand';
-  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide';
+  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp';
   var botMode = '';
   if (gameMode === 'classic') {
     if (classicBotOk) botMode = botName;
@@ -244,6 +282,7 @@
   var nextBtn = document.getElementById('action-next');
   var bannerEl = document.getElementById('banner');
   var calloutEl = document.getElementById('callout');
+  var netBtn = document.getElementById('net');
   var humansEl = document.getElementById('humans');
   var waveLineEl = document.getElementById('wave-line');
   var vmarks = [];
@@ -332,6 +371,11 @@
   var nohitBonus = 0;
   var stars = 0;
   var warnings = [];
+  var enemyShots = [];
+  var netLine = null;
+  var wantNet = false;
+  var hitLog = [];
+  var maxPartSeen = 0;
   var bannerMain = '';
   var niceT = 0;
   var gotNice = false;
@@ -571,8 +615,13 @@
     line1El.className = '';
     statsEl.className = '';
     titleEl.textContent = 'Lifeline';
-    line1El.textContent = 'Shoot the ship, catch the friend.';
-    line2El.textContent = "Don't let them vanish into the sky.";
+    if (gameMode === 'classic') {
+      line1El.textContent = 'Shoot the ship, catch the friend.';
+      line2El.textContent = "Don't let them vanish into the sky.";
+    } else {
+      line1El.textContent = 'Shoot the ship. Net the astronaut.';
+      line2El.textContent = 'First night on the Moon.';
+    }
     statsEl.textContent = '';
     actionBtn.hidden = false;
     actionBtn.textContent = 'Play';
@@ -1162,6 +1211,8 @@
     if (a.kind === 'dart') return { w: 20, h: 44 };
     if (a.kind === 'shell') return { w: 56, h: 34 };
     if (a.kind === 'shard') return { w: 30, h: 30 };
+    if (a.kind === 'gunner') return { w: 40, h: 24 };
+    if (a.kind === 'strafer') return { w: 30, h: 18 };
     return { w: 76, h: 22 };
   }
 
@@ -1850,7 +1901,7 @@
       for (i = 0; i < ships.length; i++) {
         var s = ships[i];
         var jitter = (rnd() - 0.5) * (RULES.jitter * 2);
-        var kind = s.kind === 'dart' ? 'dart' : 'carrier';
+        var kind = s.kind || 'carrier';
         var item = {
           t: Math.max(0.05, s.t + jitter),
           kind: kind,
@@ -1888,7 +1939,7 @@
     if (a.carrying) {
       if (sp > maxCarrySeen) maxCarrySeen = sp;
       if (sp > RULES.maxCarry + 0.05 && speedBad.length < 6) speedBad.push('carry ' + sp.toFixed(2));
-    } else if (a.dangerous || a.role === 'dart') {
+    } else {
       otherSeen += 1;
       if (sp < minOtherSeen) minOtherSeen = sp;
       if (sp < RULES.minOther - 0.05 && speedBad.length < 6) speedBad.push('other ' + sp.toFixed(2));
@@ -1999,7 +2050,7 @@
     var dx = aimX - ox;
     var dy = aimY - oy;
     var len = Math.hypot(dx, dy) || 1;
-    var sp = dartSpeed();
+    var sp = item.speed || dartSpeed();
     var a = {
       kind: 'dart',
       role: 'dart',
@@ -2029,20 +2080,41 @@
   }
 
   function releaseChute(h, x, y, dir) {
+    var center = W / 2;
+    var away;
+    if (Math.abs(x - center) < 10) away = rnd() < 0.5 ? -1 : 1;
+    else away = x > center ? -1 : 1;
+    // 10 to 80 degrees above the horizontal. Near the middle the angle is
+    // weighted flat, so a straight-up net misses unless it was aimed ahead
+    // of the drift. Farther out it is weighted steep, so the astronaut
+    // climbs instead of riding into the middle.
+    var u = rnd();
+    var near = Math.abs(x - center) < 90;
+    var shaped = near ? (u * u * u) : (1 - (1 - u) * (1 - u));
+    var ang = (10 + shaped * 70) * Math.PI / 180;
+    var sp = lv('drift', 64);
     h.state = 'chute';
     h.x = x;
     h.y = y;
     h.prevY = y;
     h.baseX = x;
     h.releaseY = y;
-    h.band = bandFor(y);
-    h.drift = (dir >= 0 ? 1 : -1) * driftSpeed();
+    h.releaseX = x;
+    h.vx = Math.cos(ang) * away * sp;
+    h.vy = -Math.sin(ang) * sp;
+    h.spin = (rnd() < 0.5 ? -1 : 1) * (1.1 + rnd() * 1.2);
+    h.driftDist = 0;
     h.age = 0;
+    h.band = 1;
+    if (dir) { /* direction is chosen from the release point, not the carrier heading */ }
   }
 
   function saveHuman(h) {
     if (!h || h.state === 'saved' || h.state === 'lost') return;
     h.state = 'saved';
+    if (h.driftDist >= 170) h.band = 3;
+    else if (h.driftDist >= 110) h.band = 2;
+    else h.band = 1;
     var pts = h.band >= 3 ? RULES.saveTop : h.band === 2 ? RULES.saveMid : RULES.saveLow;
     savedN += 1;
     savePoints += pts;
@@ -2100,6 +2172,10 @@
       var dir = a.vx >= 0 ? 1 : -1;
       a.carrying = null;
       releaseChute(h, a.x, a.y + HANG, dir);
+    }
+    if (a.kind === 'shard' || a.drawKind === 'shard') {
+      fragments.push({ x: a.x - 6, y: a.y, vx: -180, vy: 140, w: 10, h: 10, gone: false });
+      fragments.push({ x: a.x + 6, y: a.y, vx: 180, vy: 110, w: 10, h: 10, gone: false });
     }
     firework(a.x, a.y, a.drawKind || a.kind || 'hook');
   }
@@ -2169,13 +2245,56 @@
     a.age += dt;
     a.x += a.vx * dt;
     a.y += a.vy * dt;
-    if (trySnatch(a)) return;
-    if (a.dangerous && hitsPlayer(a.x, a.y, 22, 36)) {
-      hurtShipLevel(false);
+    if (a.grab && trySnatch(a)) return;
+    if (!a.grab && a.dangerous && hitsPlayer(a.x, a.y, 22, 36)) {
+      hurtShipLevel(false, 'dart');
       a.dead = true;
       return;
     }
     if (a.y > H + 40 || a.x < -80 || a.x > W + 80 || a.age > 8) a.dead = true;
+  }
+
+  function fireEnemy(x, y, vx, vy) {
+    enemyShots.push({ x: x, y: y, vx: vx, vy: vy, w: 8, h: 8 });
+  }
+
+  function stepLevelCombat(a, dt) {
+    a.age += dt;
+    if (a.kind === 'dart') {
+      stepLevelDart(a, dt);
+      return;
+    }
+    a.x += a.vx * dt;
+    if (a.kind === 'shard') a.y += Math.sin(a.age * 2.2) * 18 * dt;
+    if (a.kind === 'gunner' || a.kind === 'rain' || a.kind === 'shell') {
+      if (a.x < 36) { a.x = 36; a.vx = Math.abs(a.vx); }
+      if (a.x > W - 36) { a.x = W - 36; a.vx = -Math.abs(a.vx); }
+    }
+    a.shotCd = (a.shotCd || 0) - dt;
+    if (a.kind === 'gunner' && a.shotCd <= 0) {
+      a.shotCd = 2.4;
+      var dx = shipX - a.x;
+      var dy = SHIP_Y - a.y;
+      var len = Math.hypot(dx, dy) || 1;
+      fireEnemy(a.x, a.y + 8, dx / len * 140, dy / len * 140);
+    } else if (a.kind === 'shell' && a.shotCd <= 0) {
+      a.shotCd = 2.8;
+      bombs.push({ x: a.x, y: a.y + 14, prevY: a.y + 14, w: 14, h: 16, vy: 190, gone: false });
+    } else if (a.kind === 'rain' && a.shotCd <= 0) {
+      a.shotCd = 1.55;
+      bombs.push({ x: shipX, y: a.y + 12, prevY: a.y + 12, w: 12, h: 14, vy: 280, gone: false });
+    } else if (a.kind === 'strafer' && !a.spread && a.age > 0.35) {
+      a.spread = 1;
+      fireEnemy(a.x, a.y + 6, -40, 240);
+      fireEnemy(a.x, a.y + 6, 0, 260);
+      fireEnemy(a.x, a.y + 6, 40, 240);
+    }
+    var body = bodyOf(a);
+    if (a.dangerous && hitsPlayer(a.x, a.y, body.w, body.h)) hurtShipLevel(false, a.kind);
+    var life = a.life || 10;
+    var off = a.x < -40 || a.x > W + 40 || a.y > H + 30 || a.age > life;
+    if (a.kind === 'strafer' && (a.x < -30 || a.x > W + 30)) off = true;
+    if (off) a.dead = true;
   }
 
   function stepLevelAliens(dt) {
@@ -2184,9 +2303,106 @@
       var a = aliens[i];
       if (a.dead || !a.levelShip) continue;
       if (a.role === 'carrier' || a.carrying) stepLevelCarrier(a, dt);
-      else stepLevelDart(a, dt);
+      else if (a.kind === 'dart') stepLevelDart(a, dt);
+      else stepLevelCombat(a, dt);
       if (!a.dead) noteSpeed(a);
       if (ended) return;
+    }
+  }
+
+  function stepEnemyShots(dt) {
+    var i;
+    for (i = enemyShots.length - 1; i >= 0; i--) {
+      var s = enemyShots[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (hitsPlayer(s.x, s.y, s.w, s.h)) {
+        hurtShipLevel(false, 'shot');
+        enemyShots.splice(i, 1);
+        if (ended) return;
+        continue;
+      }
+      if (s.y > H + 20 || s.y < -20 || s.x < -20 || s.x > W + 20) enemyShots.splice(i, 1);
+    }
+  }
+
+  function stepLevelHazards(dt) {
+    var i;
+    for (i = bombs.length - 1; i >= 0; i--) {
+      var b = bombs[i];
+      b.prevY = b.y;
+      b.y += b.vy * dt;
+      if (hitsPlayer(b.x, b.y, b.w, b.h) || (b.prevY < SHIP_Y && b.y >= SHIP_Y && Math.abs(b.x - shipX) * 2 < (b.w + 26))) {
+        hurtShipLevel(false, 'bomb');
+        bombs.splice(i, 1);
+        if (ended) return;
+        continue;
+      }
+      if (b.y > GROUND) bombs.splice(i, 1);
+    }
+    for (i = fragments.length - 1; i >= 0; i--) {
+      var f = fragments[i];
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.vy += 90 * dt;
+      if (hitsPlayer(f.x, f.y, f.w, f.h)) {
+        hurtShipLevel(false, 'fragment');
+        fragments.splice(i, 1);
+        if (ended) return;
+        continue;
+      }
+      if (f.y > H + 20 || f.x < -40 || f.x > W + 40) fragments.splice(i, 1);
+    }
+  }
+
+  function fireNet() {
+    if (netLine || phase !== 'play' || ended || gameMode === 'classic') return false;
+    netLine = { x: shipX, y: SHIP_TOP, vy: -(lv('netSpeed', 560)), caught: null };
+    return true;
+  }
+
+  function stepNet(dt) {
+    if (!netLine) return;
+    var reel = lv('netReel', 720);
+    var radius = lv('netRadius', 16);
+    if (netLine.caught) {
+      var h = netLine.caught;
+      if (!h || h.state === 'saved' || h.state === 'lost') { netLine = null; return; }
+      var dx = shipX - h.x;
+      var dy = (SHIP_TOP - 6) - h.y;
+      var dist = Math.hypot(dx, dy) || 1;
+      var step = reel * dt;
+      if (dist <= step + 10) {
+        saveHuman(h);
+        netLine = null;
+        return;
+      }
+      h.x += dx / dist * step;
+      h.y += dy / dist * step;
+      h.prevY = h.y;
+      netLine.x = h.x;
+      netLine.y = h.y - 12;
+      return;
+    }
+    netLine.y += netLine.vy * dt;
+    if (netLine.vy < 0) {
+      var i;
+      for (i = 0; i < humans.length; i++) {
+        var hum = humans[i];
+        if (hum.state !== 'chute') continue;
+        if (Math.hypot(hum.x - netLine.x, hum.y - netLine.y) <= radius) {
+          hum.state = 'reeled';
+          netLine.caught = hum;
+          return;
+        }
+      }
+      if (netLine.y <= 28) netLine.vy = reel;
+    } else {
+      var pull = (shipX - netLine.x);
+      var px = reel * 0.65 * dt;
+      if (Math.abs(pull) <= px) netLine.x = shipX;
+      else netLine.x += pull > 0 ? px : -px;
+      if (netLine.y >= SHIP_TOP - 2) netLine = null;
     }
   }
 
@@ -2215,62 +2431,71 @@
   }
 
   function stepChutes(dt) {
-    var fall = fallSpeed();
-    var sway = swayAmp();
     var i;
     for (i = 0; i < humans.length; i++) {
       if (ended) return;
       var h = humans[i];
       if (h.state !== 'chute') continue;
-      var ramp = h.age >= 0.3 ? 1 : h.age / 0.3;
-      var vy = fall * (0.2 + 0.8 * ramp);
       h.age += dt;
-      h.baseX += h.drift * dt;
-      h.phase += 1.7 * dt;
       h.prevY = h.y;
-      h.x = h.baseX + Math.sin(h.phase) * sway;
-      h.y += vy * dt;
-      var catchHalf = VIS_HALF + 12;
-      var catchTop = SHIP_TOP - 12;
-      var catchBot = SHIP_TOP + 22;
-      if (Math.abs(h.x - shipX) <= catchHalf && h.prevY <= catchBot && h.y >= catchTop) {
-        saveHuman(h);
-        continue;
-      }
-      if (h.x < -RULES.edge || h.x > W + RULES.edge) {
+      h.x += (h.vx || 0) * dt;
+      h.y += (h.vy || 0) * dt;
+      if (h.vy > 0) h.vy = 0;
+      h.phase = (h.phase || 0) + (h.spin || 1) * dt;
+      h.driftDist = (h.driftDist || 0) + Math.hypot(h.vx || 0, h.vy || 0) * dt;
+      if (h.x < -RULES.edge || h.x > W + RULES.edge || h.y < -24) {
         loseHuman(h, 'edge');
-        continue;
       }
-      if (h.y >= GROUND - 4) loseHuman(h, 'ground');
     }
   }
 
   function spawnDue(dt) {
     var wave = schedule[waveIndex];
-    var warn = warnTime();
+    if (!wave || freeze) return;
     var i;
-    for (i = 0; i < warnings.length; i++) warnings[i].age += dt;
-    if (!wave || freeze) {
-      for (i = warnings.length - 1; i >= 0; i--) {
-        if (warnings[i].item.spawned) warnings.splice(i, 1);
-      }
-      return;
-    }
     for (i = 0; i < wave.items.length; i++) {
       var item = wave.items[i];
-      if (item.kind === 'dart' && !item.warned && waveTime + 1e-9 >= item.t - warn) {
-        item.warned = true;
-        warnings.push({ side: item.side === 'R' ? 1 : -1, age: 0, item: item });
-      }
-      if (!item.spawned && waveTime + 1e-9 >= item.t) {
-        item.spawned = true;
-        if (item.kind === 'dart') launchDart(item);
-        else launchCarrier(item);
-      }
+      if (item.spawned || waveTime + 1e-9 < item.t) continue;
+      item.spawned = true;
+      if (item.kind === 'carrier') launchCarrier(item);
+      else if (item.kind === 'dart') launchDart(item);
+      else launchCombatShip(item);
     }
-    for (i = warnings.length - 1; i >= 0; i--) {
-      if (warnings[i].item.spawned) warnings.splice(i, 1);
-    }
+  }
+
+  function launchCombatShip(item) {
+    var fromLeft = item.side !== 'R' && item.dir !== -1;
+    if (item.side === 'R' || item.dir === 'R') fromLeft = false;
+    var speed = item.speed || 140;
+    var a = {
+      kind: item.kind,
+      role: item.kind,
+      levelShip: true,
+      x: fromLeft ? -24 : W + 24,
+      y: item.lane || 120,
+      vx: (fromLeft ? 1 : -1) * speed,
+      vy: 0,
+      speed: speed,
+      hp: item.hp || (item.kind === 'shell' || item.kind === 'rain' || item.kind === 'gunner' ? 2 : 1),
+      maxHp: item.hp || (item.kind === 'shell' || item.kind === 'rain' || item.kind === 'gunner' ? 2 : 1),
+      carrying: null,
+      dangerous: true,
+      dead: false,
+      grab: false,
+      fromSnatch: false,
+      snatchAge: 0,
+      age: 0,
+      serial: spawnSerial,
+      drawKind: item.kind,
+      shotCd: 0.6 + (item.t % 0.4),
+      life: item.kind === 'shell' ? 12 : item.kind === 'gunner' ? 11 : item.kind === 'rain' ? 10 : 9,
+      spread: 0
+    };
+    a.maxHp = a.hp;
+    spawnSerial += 1;
+    aliens.push(a);
+    noteSpeed(a);
+    return a;
   }
 
   function waveReady() {
@@ -2284,25 +2509,22 @@
     }
     for (i = 0; i < humans.length; i++) {
       var st = humans[i].state;
-      if (st === 'chute' || st === 'carried') return false;
+      if (st === 'chute' || st === 'carried' || st === 'reeled') return false;
     }
     return true;
   }
 
   function onWaveCleared() {
     if (ended || subphase !== 'wave') return;
-    bombs.length = 0;
-    fragments.length = 0;
     if (waveIndex === 0) wave1ClearAt = time;
+    bannerMain = '';
     if (waveIndex >= schedule.length - 1) {
       subphase = 'clearbeat';
-      clearBeatT = RULES.clearBeat;
-      bannerMain = 'Night clear!';
+      clearBeatT = 0.8;
       return;
     }
-    subphase = 'breather';
-    breatherT = RULES.breather;
-    bannerMain = 'Wave ' + (waveIndex + 1) + ' clear!';
+    waveIndex += 1;
+    waveTime = 0;
   }
 
   function runBackstop() {
@@ -2316,9 +2538,11 @@
     }
     aliens.length = 0;
     warnings.length = 0;
+    enemyShots = [];
+    netLine = null;
     for (i = 0; i < humans.length; i++) {
       var st = humans[i].state;
-      if (st === 'chute' || st === 'carried') loseHuman(humans[i], true);
+      if (st === 'chute' || st === 'carried' || st === 'reeled') loseHuman(humans[i], true);
     }
     if (integrity <= 0) endLevel('ship');
     else endLevel('clear');
@@ -2425,12 +2649,14 @@
     syncHud();
   }
 
-  function hurtShipLevel(force) {
+  function hurtShipLevel(force, why) {
     if (ended || phase !== 'play') return;
     if (!force) {
       if (invuln > 0) return;
       if (subphase !== 'wave') return;
     }
+    if (!hitLog) hitLog = [];
+    hitLog.push(why || (force ? 'test' : 'hit'));
     hits += 1;
     integrity -= 1;
     invuln = 0.8;
@@ -2492,6 +2718,10 @@
     freeze = false;
     sloppyQ = [];
     warnings = [];
+    enemyShots = [];
+    netLine = null;
+    maxPartSeen = 0;
+    hitLog = [];
     reseed((baseSeed + (roundIndex - 1) * 9973) >>> 0);
     buildSchedule();
     hideHome = rnd() < 0.5 ? minX() : maxX();
@@ -2632,6 +2862,16 @@
     if (nextBtn) {
       nextBtn.addEventListener('click', function (e) { e.stopPropagation(); });
     }
+    if (netBtn) {
+      netBtn.addEventListener('pointerdown', function (e) {
+        e.stopPropagation();
+        e.preventDefault();
+        if (gameMode === 'classic' || botMode) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        ensureAudio();
+        fireNet();
+      });
+    }
     if (levelListEl) {
       levelListEl.addEventListener('click', function (e) {
         var btn = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -2644,23 +2884,22 @@
     }
   }
 
-  function predictLanding(h) {
-    var y = h.y;
-    var base = h.baseX;
-    var age = h.age;
-    var phaseN = h.phase;
-    var fall = fallSpeed();
-    var guard = 0;
-    while (y < SHIP_TOP && guard < 900) {
-      var ramp = age >= 0.3 ? 1 : age / 0.3;
-      var vy = fall * (0.2 + 0.8 * ramp);
-      y += vy * STEP;
-      base += h.drift * STEP;
-      age += STEP;
-      phaseN += 1.7 * STEP;
-      guard += 1;
+  function predictFloatX(h) {
+    var speed = lv('netSpeed', 560);
+    var gap = SHIP_TOP - h.y;
+    var t = gap > 0 ? gap / speed : 0.2;
+    return clamp(h.x + (h.vx || 0) * t, minX(), maxX());
+  }
+
+  function bestFloat() {
+    var best = null;
+    var i;
+    for (i = 0; i < humans.length; i++) {
+      var h = humans[i];
+      if (h.state !== 'chute') continue;
+      if (!best || h.y > best.y) best = h;
     }
-    return clamp(base + Math.sin(phaseN) * swayAmp(), minX(), maxX());
+    return best;
   }
 
   function leadX(a) {
@@ -2669,15 +2908,10 @@
   }
 
   function levelChaseX() {
-    var chute = null;
-    var i;
-    for (i = 0; i < humans.length; i++) {
-      var h = humans[i];
-      if (h.state !== 'chute') continue;
-      if (!chute || h.y > chute.y) chute = h;
-    }
-    if (chute) return predictLanding(chute);
+    var chute = bestFloat();
+    if (chute) return predictFloatX(chute);
     var best = null;
+    var i;
     var bestD = 1e9;
     for (i = 0; i < aliens.length; i++) {
       var a = aliens[i];
@@ -2706,14 +2940,17 @@
   }
 
   function catchImminentLevel() {
-    var catchHalf = VIS_HALF + 12;
-    var i;
-    for (i = 0; i < humans.length; i++) {
-      var h = humans[i];
-      if (h.state !== 'chute') continue;
-      if (Math.abs(h.x - shipX) <= catchHalf && h.y > SHIP_TOP - 48 && h.y < SHIP_TOP + 24) return true;
-    }
-    return false;
+    return !!(netLine && netLine.vy < 0);
+  }
+
+  function considerNet() {
+    if (netLine) return;
+    var h = bestFloat();
+    if (!h) return;
+    var reach = (SHIP_TOP - h.y) / lv('netSpeed', 560);
+    if (reach < 0.05 || reach > 1.6) return;
+    var aim = h.x + (h.vx || 0) * reach;
+    if (Math.abs(shipX - aim) < 12 && Math.abs(shipX - h.x) < 36) wantNet = true;
   }
 
   function levelThreatXs() {
@@ -2724,7 +2961,7 @@
       if (a.dead || !a.dangerous) continue;
       if (a.vy < 40) continue;
       var t = (SHIP_Y - a.y) / a.vy;
-      if (t < 0 || t > 0.9) continue;
+      if (t < 0 || t > 1.15) continue;
       list.push(a.x + a.vx * t);
     }
     for (i = 0; i < bombs.length; i++) {
@@ -2736,6 +2973,13 @@
       var lead = f.vy > 30 ? (SHIP_Y - f.y) / f.vy : 0.12;
       list.push(f.x + f.vx * Math.max(0, lead));
     }
+    for (i = 0; i < enemyShots.length; i++) {
+      var s = enemyShots[i];
+      if (s.vy < 30) continue;
+      var st = (SHIP_Y - s.y) / s.vy;
+      if (st < 0 || st > 1.5) continue;
+      list.push(s.x + s.vx * st);
+    }
     return list;
   }
 
@@ -2745,18 +2989,19 @@
     function blocked(x) {
       var n;
       for (n = 0; n < impacts.length; n++) {
-        if (Math.abs(x - impacts[n]) < 42) return true;
+        if (Math.abs(x - impacts[n]) < 58) return true;
       }
       return false;
     }
-    if (!blocked(anchor)) return anchor;
-    var shifts = [84, -84, 120, -120, 160, -160];
-    var s;
-    for (s = 0; s < shifts.length; s++) {
-      var x = clamp(anchor + shifts[s], minX(), maxX());
-      if (!blocked(x)) return x;
+    if (!blocked(shipX) && !blocked(anchor)) return anchor;
+    var dist;
+    for (dist = 80; dist <= 340; dist += 30) {
+      var right = clamp((blocked(shipX) ? shipX : anchor) + dist, minX(), maxX());
+      var left = clamp((blocked(shipX) ? shipX : anchor) - dist, minX(), maxX());
+      if (!blocked(right)) return right;
+      if (!blocked(left)) return left;
     }
-    return clamp(anchor - 84, minX(), maxX());
+    return clamp(shipX < W / 2 ? shipX + 130 : shipX - 130, minX(), maxX());
   }
 
   function sloppyAim() {
@@ -2781,20 +3026,24 @@
       }
       return;
     }
+    var moveSpeed = MOVE_SPEED * (netLine ? 0.72 : 1);
     var target = null;
+    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy';
     if (mode === 'hide') target = dodgeLevel(hideHome);
     else if (mode === 'stall') target = stallAim();
     else if (mode === 'defend') target = dodgeLevel(stallAim());
+    else if (mode === 'camp') target = dodgeLevel(W / 2);
     else if (mode === 'sloppy') target = sloppyAim();
     else if (mode === 'chase') target = levelChaseX();
     else if (mode === 'react') {
-      var rescue = levelChaseX();
-      target = catchImminentLevel() ? rescue : dodgeLevel(rescue);
+      target = dodgeLevel(levelChaseX());
     } else if (pointerHeld) target = pointerTarget;
     else if (keyLeft && !keyRight) target = shipX - MOVE_SPEED * dt;
-    else if (keyRight && !keyLeft) target = shipX + MOVE_SPEED * dt;
+    else if (keyRight && !keyLeft) target = shipX + moveSpeed * dt;
     else return;
-    slideTo(target, dt, MOVE_SPEED);
+    slideTo(target, dt, moveSpeed);
+    if (nets) considerNet();
+    else if (mode === 'camp' && !netLine) wantNet = true;
   }
 
   function levelFire(dt) {
@@ -2827,24 +3076,16 @@
     }
     levelControl(dt);
     levelFire(dt);
+    if (wantNet) { wantNet = false; fireNet(); }
     stepShots(dt);
+    stepNet(dt);
+    stepEnemyShots(dt);
+    stepLevelHazards(dt);
     if (subphase === 'arm' && time >= armDelay()) {
       subphase = 'wave';
       waveTime = 0;
     }
-    if (subphase === 'breather') {
-      breatherT -= dt;
-      if (RULES.breather - breatherT >= 1.2) {
-        var nxt = schedule[waveIndex + 1];
-        bannerMain = nxt ? nxt.name : '';
-      }
-      if (breatherT <= 0) {
-        waveIndex += 1;
-        waveTime = 0;
-        subphase = 'wave';
-        bannerMain = '';
-      }
-    } else if (subphase === 'clearbeat') {
+    if (subphase === 'clearbeat') {
       clearBeatT -= dt;
       if (clearBeatT <= 0) {
         endLevel('clear');
@@ -2865,27 +3106,42 @@
       if (!ended && waveReady()) onWaveCleared();
     }
     updatePresentation(dt);
+    if (partLive.length > maxPartSeen) maxPartSeen = partLive.length;
     if (!ended && integrity <= 0) endLevel('ship');
   }
 
-  function drawHuman(h, parachute) {
-    var x = h.x;
-    var y = h.y;
-    if (parachute) {
-      ctx.fillStyle = h.color;
-      drawRect(x - 11, y - 28, 22, 6);
-      drawRect(x - 9, y - 24, 4, 5);
-      drawRect(x + 5, y - 24, 4, 5);
-      ctx.fillStyle = '#fff6ea';
-      drawRect(x - 1, y - 22, 2, 12);
-    }
+  function drawHuman(h, floating) {
+    ctx.save();
+    ctx.translate(Math.round(h.x), Math.round(h.y));
+    if (floating) ctx.rotate(h.phase || 0);
+    ctx.fillStyle = '#c5cad4';
+    ctx.fillRect(-8, -2, 4, 8);
+    ctx.fillStyle = '#f7f4ee';
+    ctx.fillRect(-4, -2, 9, 10);
     ctx.fillStyle = '#fff6ea';
-    drawRect(x - 4, y - 10, 8, 7);
-    ctx.fillStyle = h.color;
-    drawRect(x - 5, y - 3, 10, 6);
+    ctx.fillRect(-4, -11, 9, 8);
+    ctx.fillStyle = '#2ef5e6';
+    ctx.fillRect(-2, -9, 6, 3);
+    ctx.fillStyle = '#ffc233';
+    ctx.fillRect(-3, 8, 3, 4);
+    ctx.fillRect(2, 8, 3, 4);
+    ctx.restore();
+  }
+
+  function drawNet() {
+    if (!netLine) return;
+    ctx.fillStyle = '#7af6ff';
+    var top = Math.min(netLine.y, SHIP_TOP);
+    var bot = Math.max(netLine.y, SHIP_TOP);
+    drawRect(netLine.x - 1, top, 2, bot - top);
+    var x0 = Math.min(shipX, netLine.x);
+    drawRect(x0, SHIP_TOP - 2, Math.abs(shipX - netLine.x) + 2, 2);
+    ctx.fillStyle = '#ffc233';
+    drawRect(netLine.x - 12, netLine.y - 5, 24, 8);
     ctx.fillStyle = '#fff6ea';
-    drawRect(x - 4, y + 3, 3, 5);
-    drawRect(x + 1, y + 3, 3, 5);
+    drawRect(netLine.x - 10, netLine.y + 3, 3, 6);
+    drawRect(netLine.x - 2, netLine.y + 3, 3, 6);
+    drawRect(netLine.x + 6, netLine.y + 3, 3, 6);
   }
 
   function drawWarnings() {
@@ -2924,15 +3180,9 @@
     ctx.clearRect(-20, -20, W + 40, H + 40);
     drawSky();
     drawGround();
-    if (phase === 'title' || phase === 'select' || phase === 'locked') {
-      for (i = 0; i < villagers.length; i++) {
-        var st = villagers[i].state;
-        if (st === 'walk' || st === 'beam' || st === 'carried' || st === 'fall') drawVillager(villagers[i]);
-      }
-    } else {
-      drawWarnings();
+    if (phase !== 'title' && phase !== 'select' && phase !== 'locked') {
       for (i = 0; i < humans.length; i++) {
-        if (humans[i].state === 'chute') drawHuman(humans[i], true);
+        if (humans[i].state === 'chute' || humans[i].state === 'reeled') drawHuman(humans[i], true);
       }
       for (i = 0; i < aliens.length; i++) {
         var a = aliens[i];
@@ -2940,6 +3190,12 @@
         if (a.carrying && a.carrying.state !== 'saved' && a.carrying.state !== 'lost') drawHuman(a.carrying, false);
         drawAlien(a);
       }
+      drawNet();
+    }
+    ctx.fillStyle = '#ff7a1a';
+    for (i = 0; i < enemyShots.length; i++) {
+      var es = enemyShots[i];
+      drawRect(es.x - 3, es.y - 3, 6, 6);
     }
     for (i = 0; i < bombs.length; i++) {
       var b = bombs[i];
@@ -3014,6 +3270,7 @@
     }
     for (i = 0; i < hmarks.length; i++) hmarks[i].className = i < integrity ? 'hmark on' : 'hmark';
     hudEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
+    if (netBtn) netBtn.hidden = phase !== 'play' || gameMode === 'classic';
     stageEl.setAttribute('data-phase', phase);
     if (bannerEl) {
       if (bannerMain && phase === 'play') {
@@ -3125,7 +3382,9 @@
         state: h.state,
         x: Math.round(h.x * 10) / 10,
         y: Math.round(h.y * 10) / 10,
-        releaseY: Math.round((h.releaseY || 0) * 10) / 10
+        releaseY: Math.round((h.releaseY || 0) * 10) / 10,
+        drift: Math.round((h.driftDist || 0) * 10) / 10,
+        vx: Math.round((h.vx || 0) * 10) / 10
       };
     });
     var carriers = [];
@@ -3160,6 +3419,18 @@
     };
     snap.stars = stars;
     snap.airGrabs = airGrabs;
+    snap.netOut = !!netLine;
+    snap.enemyShots = enemyShots.length;
+    snap.maxParticles = maxPartSeen;
+    snap.hitLog = hitLog.slice();
+    var combatN = 0;
+    var carrierN = 0;
+    for (i = 0; i < plan.length; i++) {
+      if (plan[i] === 'carrier') carrierN += 1;
+      else combatN += 1;
+    }
+    snap.combat = combatN;
+    snap.carrierPlan = carrierN;
     snap.lostHow = { edge: lostHow.edge || 0, ground: lostHow.ground || 0, exit: lostHow.exit || 0 };
     snap.backstop = backstopUsed;
     snap.wave1ClearAt = wave1ClearAt === null ? null : Math.round(wave1ClearAt * 1000) / 1000;
@@ -3280,7 +3551,28 @@
     drawRect(366, GROUND - 36, 4, 4);
   }
 
+  function drawMoon() {
+    ctx.fillStyle = '#12141c';
+    ctx.fillRect(0, GROUND - 28, W, H - (GROUND - 28));
+    ctx.fillStyle = '#9aa3b5';
+    ctx.fillRect(0, GROUND - 10, W, 12);
+    ctx.fillStyle = '#d5dbe6';
+    ctx.fillRect(0, GROUND - 12, W, 3);
+    ctx.fillStyle = '#6e7688';
+    drawRect(28, GROUND - 6, 22, 5);
+    drawRect(96, GROUND - 4, 14, 4);
+    drawRect(168, GROUND - 7, 26, 6);
+    drawRect(248, GROUND - 4, 16, 4);
+    drawRect(318, GROUND - 6, 20, 5);
+    ctx.fillStyle = '#3a4154';
+    drawRect(36, GROUND - 4, 6, 3);
+    drawRect(178, GROUND - 5, 8, 3);
+    ctx.fillStyle = '#1b1e2a';
+    ctx.fillRect(0, GROUND + 2, W, H - GROUND);
+  }
+
   function drawGround() {
+    if (gameMode !== 'classic') { drawMoon(); return; }
     var i;
     for (i = 0; i < HOUSES.length; i++) {
       var h = HOUSES[i];
@@ -3389,6 +3681,20 @@
       drawRect(x - 22, y + 4, 6, 6);
       drawRect(x - 3, y + 4, 6, 6);
       drawRect(x + 16, y + 4, 6, 6);
+    } else if (a.kind === 'gunner') {
+      ctx.fillStyle = a.cracked ? '#e7fdff' : '#2ef5e6';
+      drawRect(x - 16, y - 8, 32, 14);
+      ctx.fillStyle = '#04161c';
+      drawRect(x - 6, y - 5, 12, 6);
+      ctx.fillStyle = '#ffc233';
+      drawRect(x - 2, y + 6, 4, 8);
+    } else if (a.kind === 'strafer') {
+      ctx.fillStyle = '#ff7a1a';
+      drawRect(x - 14, y - 4, 28, 8);
+      drawRect(x - 4, y - 10, 8, 6);
+      ctx.fillStyle = '#fff6ea';
+      drawRect(x - 10, y + 4, 5, 5);
+      drawRect(x + 5, y + 4, 5, 5);
     }
   }
 
@@ -3556,7 +3862,10 @@
       actionBtn.click();
       return;
     }
-    if (phase === 'play' && e.key === ' ') e.preventDefault();
+    if (phase === 'play' && (e.key === ' ' || e.key === 'n' || e.key === 'N')) {
+      e.preventDefault();
+      if (gameMode !== 'classic' && !botMode) fireNet();
+    }
     if (gameMode !== 'classic') return;
     if (!testMode || phase !== 'play' || e.repeat) return;
     if (e.key === '1') spawnFalling('low');
@@ -3957,6 +4266,7 @@
       wipe: wipeAll,
       keepWalkers: keepWalkers,
       stressParticles: stressParticles,
+      fireNet: fireNet,
       setLevel: function (n) { chosenLevel = Math.floor(n) || 1; },
       skipToWave: skipToWave,
       spawnCarrier: testSpawnCarrier,

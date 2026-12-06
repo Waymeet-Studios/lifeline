@@ -1,6 +1,6 @@
 # Lifeline
 
-An original one-thumb browser game prototype by Waymeet Studios. Slide your ship along the ground, shoot the slow ships that already carry a friend, then catch them as they float down on a parachute. First Night has three waves and twelve friends to save. Stars come from how many you catch.
+An original one-thumb browser game prototype by Waymeet Studios. First night on the Moon: slide your ship along the ground, shoot the slow ships that already carry an astronaut, then tap NET to catch them as they drift away. First Night has three waves and twelve friends to save. Stars come from how many you catch.
 
 **Play:** https://waymeet-studios.github.io/lifeline/
 
