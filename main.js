@@ -95,6 +95,7 @@
   var CEILING = 48;
   var VIS_HALF = 23;
   var MOVE_SPEED = 0.75 * W;
+  var playerSpeed = 1.6 * W;
   var FIRE_EVERY = 1 / 6;
   var SHOT_SPEED = SHIP_TOP / 0.55;
   var V_GRAV = 400;
@@ -263,7 +264,7 @@
   var botName = params.get('bot');
   if (botName === 'human' || botName === 'delayed') botName = 'sloppy';
   var classicBotOk = botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand';
-  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead';
+  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy';
   var botMode = '';
   if (gameMode === 'classic') {
     if (classicBotOk) botMode = botName;
@@ -407,6 +408,9 @@
   var wave1ClearAt = null;
   var hideHome = W / 2;
   var sloppyQ = [];
+  var noiseState = 1;
+  var noiseOff = 0;
+  var noiseT = 0;
   var newBest = false;
   var speedBad = [];
   var maxCarrySeen = 0;
@@ -2700,8 +2704,8 @@
     var lines = [
       'Humans saved ' + savedN + ' of ' + levelDef.humans,
       'Ships destroyed ' + kills,
-      'Perfect Rescue ' + (perfectBonus ? '+' + perfectBonus : '-'),
-      'No-Hit ' + (nohitBonus ? '+' + nohitBonus : '-'),
+      'Perfect Rescue ' + (perfectBonus ? 'yes +' + perfectBonus : 'missed'),
+      'No-Hit ' + (nohitBonus ? 'yes +' + nohitBonus : 'missed'),
       'Score ' + score,
       'Best score ' + bestScore
     ];
@@ -2820,6 +2824,9 @@
     otherSeen = 0;
     freeze = false;
     sloppyQ = [];
+    noiseState = (baseSeed + roundIndex * 17) >>> 0 || 1;
+    noiseOff = 0;
+    noiseT = 0;
     warnings = [];
     enemyShots = [];
     netLine = null;
@@ -3140,6 +3147,16 @@
     return sloppyQ.shift();
   }
 
+  function noiseStep(dt) {
+    noiseT -= dt;
+    if (noiseT <= 0) {
+      noiseT = 0.45;
+      noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
+      noiseOff = ((noiseState % 4001) / 4000 - 0.5) * 40;
+    }
+    return noiseOff;
+  }
+
   function levelControl(dt) {
     var mode = botMode === 'laststand' ? 'hide' : botMode;
     if (mode === 'idle') return;
@@ -3154,9 +3171,10 @@
       }
       return;
     }
-    var moveSpeed = MOVE_SPEED * (netLine ? 0.72 : 1);
+    var human = pointerHeld || keyLeft || keyRight;
+    var moveSpeed = (human ? playerSpeed : MOVE_SPEED) * (netLine ? 0.72 : 1);
     var target = null;
-    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy' || mode === 'lead';
+    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy' || mode === 'lead' || mode === 'noisy';
     if (mode === 'hide') target = dodgeLevel(hideHome);
     else if (mode === 'stall') target = stallAim();
     else if (mode === 'defend') target = dodgeLevel(stallAim());
@@ -3165,9 +3183,11 @@
     else if (mode === 'chase') target = levelChaseX();
     else if (mode === 'react' || mode === 'lead') {
       target = dodgeLevel(levelChaseX());
+    } else if (mode === 'noisy') {
+      target = dodgeLevel(levelChaseX() + noiseStep(dt));
     } else if (pointerHeld) target = pointerTarget;
-    else if (keyLeft && !keyRight) target = shipX - MOVE_SPEED * dt;
-    else if (keyRight && !keyLeft) target = shipX + moveSpeed * dt;
+    else if (keyLeft && !keyRight) target = shipX - playerSpeed * dt;
+    else if (keyRight && !keyLeft) target = shipX + playerSpeed * dt;
     else return;
     slideTo(target, dt, moveSpeed);
     if (nets) considerNet(mode === 'lead' ? 6 : 16);
@@ -3705,6 +3725,7 @@
     if (levelScaleY > 1.05) levelScaleY = 1.05;
     levelScaleX = W / 390;
     MOVE_SPEED = 0.75 * W;
+    playerSpeed = 1.6 * W;
     SHOT_SPEED = Math.max(160, span / 0.55);
     if (LEVELS[0]) {
       LEVELS[0].drift = wide ? 110 : 96;
@@ -3956,8 +3977,41 @@
     }
   }
 
+  var mechPrevX = 0;
+  var mechPhase = 0;
+
+  function drawMech() {
+    var x = shipX;
+    var y = SHIP_Y;
+    var moving = Math.abs(x - mechPrevX) > 0.4;
+    mechPrevX = x;
+    if (moving) mechPhase += 0.55;
+    var stride = moving ? Math.sin(mechPhase) : 0;
+    ctx.fillStyle = '#3a2a22';
+    drawRect(x - 14, y + 4, 8, 8 + stride * 4);
+    drawRect(x + 6, y + 4, 8, 8 - stride * 4);
+    ctx.fillStyle = '#6b4a32';
+    drawRect(x - 16, y + 10 + stride * 3, 10, 4);
+    drawRect(x + 6, y + 10 - stride * 3, 10, 4);
+    ctx.fillStyle = '#c46a3a';
+    drawRect(x - 12, y - 8, 24, 14);
+    ctx.fillStyle = '#8d4630';
+    drawRect(x - 12, y - 8, 4, 14);
+    ctx.fillStyle = '#2a241c';
+    drawRect(x - 8, y - 18, 16, 10);
+    ctx.fillStyle = '#c6ff3a';
+    drawRect(x - 5, y - 14, 10, 3);
+    ctx.fillStyle = '#8d4630';
+    drawRect(x + 8, y - 14, 10, 5);
+    ctx.fillStyle = '#2ef5e6';
+    drawRect(x + 16, y - 16, 5, 7);
+    ctx.fillStyle = '#6b4a32';
+    drawRect(x - 18, y - 6, 6, 10);
+  }
+
   function drawPlayer() {
     if (invuln > 0 && Math.floor(invuln * 16) % 2 === 0) return;
+    if (gameMode !== 'classic') { drawMech(); return; }
     var x = shipX;
     var y = SHIP_Y;
     ctx.fillStyle = '#8a4a00';
@@ -4070,13 +4124,11 @@
     return ((e.clientX - rect.left) / rect.width) * W;
   }
 
-  function pointFromStrip(e) {
-    var rect = stripEl.getBoundingClientRect();
-    if (!rect.width) return shipX;
-    var t = (e.clientX - rect.left) / rect.width;
-    if (t < 0) t = 0;
-    if (t > 1) t = 1;
-    return minX() + t * (maxX() - minX());
+  var stripLastX = 0;
+
+  function dragGain(cssDx) {
+    var mag = Math.abs(cssDx);
+    return 1.55 + Math.min(0.95, mag / 16);
   }
 
   function onStripDown(e) {
@@ -4084,14 +4136,21 @@
     if (stripPointer !== null) return;
     stripPointer = e.pointerId;
     pointerHeld = true;
-    pointerTarget = pointFromStrip(e);
+    pointerTarget = shipX;
+    stripLastX = e.clientX;
     try { stripEl.setPointerCapture(e.pointerId); } catch (err) {}
     e.preventDefault();
   }
 
   function onStripMove(e) {
-    if (e.pointerId !== stripPointer) return;
-    pointerTarget = pointFromStrip(e);
+    if (e.pointerId !== stripPointer || !stripEl) return;
+    var rect = stripEl.getBoundingClientRect();
+    var cssDx = e.clientX - stripLastX;
+    stripLastX = e.clientX;
+    if (!rect.width) return;
+    var span = maxX() - minX();
+    var gameDx = (cssDx / rect.width) * span * dragGain(cssDx);
+    pointerTarget = clamp(pointerTarget + gameDx, minX(), maxX());
   }
 
   function onPointerDown(e) {
