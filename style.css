@@ -19,22 +19,45 @@ html, body {
 
 #frame {
   position: fixed;
-  inset: 0;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: stretch;
   touch-action: none;
 }
 
 #stage {
   position: relative;
-  width: min(100vw, calc(100vh * 390 / 844));
-  width: min(100vw, calc(100dvh * 390 / 844));
-  height: min(100vh, calc(100vw * 844 / 390));
-  height: min(100dvh, calc(100vw * 844 / 390));
   background: #070318;
   overflow: hidden;
   touch-action: none;
+}
+
+#stage.level {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+#stage.classic {
+  position: relative;
+  margin: auto;
 }
 
 #game {
@@ -46,15 +69,49 @@ html, body {
   touch-action: none;
 }
 
+#stage.level #game {
+  position: relative;
+  inset: auto;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 0;
+  min-height: 0;
+}
+
+#strip {
+  position: relative;
+  z-index: 5;
+  flex: 0 0 auto;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1b1e2a;
+  color: #9aa3b5;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  border-top: 3px solid #d5dbe6;
+  touch-action: none;
+}
+
+#stage.landscape #strip {
+  height: 44px;
+  min-height: 44px;
+  font-size: 12px;
+}
+
+#strip[hidden] { display: none; }
+
 #mute {
   position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
+  top: 4px;
   right: 8px;
-  z-index: 6;
+  z-index: 7;
   width: auto;
   min-width: 44px;
-  height: 48px;
-  min-height: 44px;
+  height: 36px;
+  min-height: 36px;
   padding: 0 10px;
   font-family: sans-serif;
   font-size: 13px;
@@ -79,7 +136,8 @@ html, body {
   left: 0;
   right: 0;
   z-index: 2;
-  padding: calc(8px + env(safe-area-inset-top)) 118px 0 12px;
+  padding: 4px 108px 0 12px;
+  min-height: 44px;
   pointer-events: none;
 }
 
@@ -168,15 +226,56 @@ html, body {
 #overlay {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 6;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: calc(24px + env(safe-area-inset-top)) 22px 24px;
+  padding: 12px 16px;
+  overflow: auto;
   background: rgba(5, 1, 16, 0.72);
 }
+
+#stage.landscape #overlay {
+  justify-content: flex-start;
+  padding: 8px 12px 12px;
+}
+
+#stage.landscape .level-card {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 4px 10px;
+}
+
+#stage.landscape #title { font-size: 34px; }
+#stage.landscape #title.compact { font-size: 26px; }
+#stage.landscape #line1,
+#stage.landscape #line2,
+#stage.landscape #stats { font-size: 14px; max-width: 100%; }
+#stage.landscape #action,
+#stage.landscape #action-levels,
+#stage.landscape #action-next {
+  min-height: 44px;
+  margin-top: 8px;
+  font-size: 16px;
+}
+#stage.landscape #hud { padding-top: 4px; padding-right: 96px; }
+#stage.landscape #readout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+#stage.portrait #hud { padding-top: 4px; }
+#stage.portrait #score { font-size: 24px; }
+#stage.portrait #best-line,
+#stage.portrait #wave-line { margin-top: 0; font-size: 12px; }
+#stage.portrait #marks { margin-top: 2px; }
+#stage.landscape #score { font-size: 18px; }
+#stage.landscape #best-line,
+#stage.landscape #wave-line,
+#stage.landscape #marks { margin-top: 0; }
 
 #overlay[hidden] { display: none; }
 
@@ -368,34 +467,6 @@ html, body {
 }
 
 #banner[hidden], #callout[hidden],
-#action-levels[hidden], #action-next[hidden], #action[hidden],
-#net[hidden] {
+#action-levels[hidden], #action-next[hidden], #action[hidden] {
   display: none;
-}
-
-#net {
-  position: absolute;
-  left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  z-index: 5;
-  width: 112px;
-  height: 64px;
-  min-width: 96px;
-  min-height: 56px;
-  font-family: sans-serif;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #041014;
-  background: #c6ff3a;
-  border: 4px solid #fff6ea;
-  border-radius: 10px;
-  box-shadow: 4px 4px 0 #2ef5e6;
-  touch-action: manipulation;
-}
-
-#net:active {
-  transform: translateX(-50%) translate(2px, 2px);
-  box-shadow: 2px 2px 0 #2ef5e6;
 }

@@ -1,10 +1,10 @@
 # Lifeline
 
-An original one-thumb browser game prototype by Waymeet Studios. First night on the Moon: slide your ship along the ground, shoot the slow ships that already carry an astronaut, then tap NET to catch them as they drift away. First Night has three waves and twelve friends to save. Stars come from how many you catch.
+An original one-thumb browser game prototype by Waymeet Studios. First night on the Moon: a drag strip under the moon moves your ship, and a tap or press in the sky throws the net. Shoot the slow ships that already carry an astronaut, then catch them as they drift. When they reach the top of the sky they stop rising and glide sideways along that edge. They are lost only if they leave a side. First Night has three waves and twelve friends to save. Stars come from how many you catch.
 
 **Play:** https://waymeet-studios.github.io/lifeline/
 
-This is an early prototype for playtesting. It is best on a phone held upright, and it also works on a desktop with the arrow keys or A and D.
+This is an early prototype for playtesting. Landscape is the layout the night is balanced for. It also works in portrait, and on a desktop with the arrow keys or A and D.
 
 All art and sound are original and generated in code. There are no downloaded assets, libraries, ads, or tracking. Lifeline is not affiliated with, endorsed by, or based on the code, art or assets of Resogun, Defender, or any other game.
 
