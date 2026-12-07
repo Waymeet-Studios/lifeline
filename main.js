@@ -1475,6 +1475,10 @@
       var s = shots[i];
       s.prevY = s.y;
       s.y -= s.vy * dt;
+      if (s.vx) {
+        s.prevX = s.x;
+        s.x += s.vx * dt;
+      }
       if (s.y + s.h < -12) shots.splice(i, 1);
     }
   }
@@ -2516,7 +2520,10 @@
         var a = aliens[j];
         if (a.dead || !a.levelShip || !shipInside(a)) continue;
         var b = bodyOf(a);
-        if (Math.abs(s.x - a.x) * 2 > s.w + b.w) continue;
+        var x0 = (typeof s.prevX === 'number') ? s.prevX : s.x;
+        var xMin = Math.min(x0, s.x) - s.w / 2;
+        var xMax = Math.max(x0, s.x) + s.w / 2;
+        if (xMax < a.x - b.w / 2 || xMin > a.x + b.w / 2) continue;
         var top = Math.min(s.prevY, s.y);
         var bot = Math.max(s.prevY, s.y) + s.h;
         var aTop = a.y - b.h / 2;
@@ -3204,16 +3211,16 @@
     if (fireCd <= 0) {
       var side = armBarrel();
       var tip = barrelTip(side, 0);
+      var axis = barrelAxis();
       shots.push({
-        x: shipX,
-        y: SHIP_TOP,
-        prevY: SHIP_TOP,
+        x: tip.x,
+        y: tip.y,
+        prevX: tip.x,
+        prevY: tip.y,
         w: 4,
         h: 16,
-        vy: SHOT_SPEED,
-        ox: tip.x - shipX,
-        oy: tip.y - SHIP_TOP,
-        born: backdropTime
+        vx: axis.dx * SHOT_SPEED,
+        vy: -axis.dy * SHOT_SPEED
       });
       fireCd += FIRE_EVERY;
       if (fireCd < 0) fireCd = FIRE_EVERY;
@@ -3303,7 +3310,18 @@
       cy = muzzle.y + (netLine.y - muzzle.y) * open;
     }
     var spread = open * open * (3 - 2 * open);
-    drawBowl(cx, cy, -Math.PI / 2, 18 * (0.22 + 0.78 * spread));
+    var rim = 18 * (0.22 + 0.78 * spread);
+    var winch = barrelTip(netFromSide, barrelRecoil(netFromSide));
+    var baseX = cx;
+    var baseY = cy + rim;
+    var sag = Math.min(8, Math.abs(baseY - winch.y) * 0.1 + 2);
+    ctx.strokeStyle = '#d5dde6';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(winch.x, winch.y);
+    ctx.quadraticCurveTo((winch.x + baseX) * 0.5, (winch.y + baseY) * 0.5 + sag, baseX, baseY);
+    ctx.stroke();
+    drawBowl(cx, cy, -Math.PI / 2, rim);
   }
 
   function drawWarnings() {
@@ -3374,7 +3392,19 @@
       drawRect(f.x - 2, f.y - 2, 4, 4);
     }
     drawPlayer();
-    for (i = 0; i < shots.length; i++) drawLevelShot(shots[i]);
+    ctx.fillStyle = '#ffc233';
+    for (i = 0; i < shots.length; i++) {
+      var bolt = shots[i];
+      if (!bolt.vx) {
+        drawRect(bolt.x - bolt.w / 2, bolt.y, bolt.w, bolt.h);
+        continue;
+      }
+      ctx.save();
+      ctx.translate(Math.round(bolt.x), Math.round(bolt.y));
+      ctx.rotate(Math.atan2(bolt.vx, bolt.vy));
+      ctx.fillRect(-bolt.w / 2, 0, bolt.w, bolt.h);
+      ctx.restore();
+    }
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     var heavy = partLive.length > 280;
@@ -3996,6 +4026,7 @@
   var mechRum = 0;
   var MECH_U = 46 / 80;
   var MECH_WHEELS = [-28, -16, -5, 6, 17, 29];
+  var GUN_LOCAL = 0;
 
   function armBarrel() {
     recoilSide = gunSide;
@@ -4017,11 +4048,13 @@
   function mxu(n) { return shipX + n * MECH_U; }
   function myu(n) { return SHIP_Y + 10 + mechRum + n * MECH_U; }
 
+  function barrelAxis() {
+    return { dx: 0, dy: -1, ang: -Math.PI / 2 };
+  }
+
   function barrelTip(side, recoil) {
-    var elev = 76 * Math.PI / 180;
-    var dx = Math.cos(elev);
-    var dy = -Math.sin(elev);
-    var ang = Math.atan2(dy, dx);
+    var axis = barrelAxis();
+    var ang = axis.ang;
     var thick = 6.2;
     var gap = 1.4;
     var yb = (side ? 1 : -1) * (thick * 0.5 + gap * 0.5);
@@ -4030,37 +4063,9 @@
     var lx = tip * MECH_U;
     var ly = yb * MECH_U;
     return {
-      x: mxu(16) + Math.cos(ang) * lx - Math.sin(ang) * ly,
+      x: mxu(GUN_LOCAL) + Math.cos(ang) * lx - Math.sin(ang) * ly,
       y: myu(-48) + Math.sin(ang) * lx + Math.cos(ang) * ly
     };
-  }
-
-  function drawLevelShot(s) {
-    var blend = 1;
-    if (typeof s.born === 'number') {
-      blend = (backdropTime - s.born) / 0.07;
-      if (blend < 0) blend = 0;
-      if (blend > 1) blend = 1;
-    }
-    ctx.fillStyle = '#ffc233';
-    if (blend >= 1) {
-      drawRect(s.x - s.w / 2, s.y, s.w, s.h);
-      return;
-    }
-    var elev = 76 * Math.PI / 180;
-    var dirX = Math.cos(elev);
-    var dirY = -Math.sin(elev);
-    var tuck = (1 - blend) * 6;
-    var tilt = (1 - blend) * Math.atan2(dirX, -dirY);
-    var y0 = -s.h * (1 - blend);
-    ctx.save();
-    ctx.translate(
-      s.x + (s.ox || 0) * (1 - blend) - dirX * tuck,
-      s.y + (s.oy || 0) * (1 - blend) - dirY * tuck
-    );
-    ctx.rotate(tilt);
-    ctx.fillRect(-s.w / 2, y0, s.w, s.h);
-    ctx.restore();
   }
 
   function drawBowl(hx, hy, ang, R) {
@@ -4176,7 +4181,7 @@
     drawRect(mxu(-33), myu(-46), 20 * u, u);
     ctx.fillStyle = '#3de0d2';
     drawRect(mxu(-24), myu(-48), 12 * u, 2.2 * u);
-    var ox = mxu(16);
+    var ox = mxu(GUN_LOCAL);
     var deck = myu(-34);
     ctx.fillStyle = '#242b32';
     drawRect(ox - 13 * u, deck - u, 26 * u, u);
@@ -4202,10 +4207,7 @@
     ctx.beginPath();
     ctx.arc(ox, myu(-48), 6 * u, 0.4, 2.2);
     ctx.stroke();
-    var elev = 76 * Math.PI / 180;
-    var cdx = Math.cos(elev);
-    var cdy = -Math.sin(elev);
-    var ang = Math.atan2(cdy, cdx);
+    var ang = barrelAxis().ang;
     var thick = 6.2 * u;
     var gap = 1.4 * u;
     var cradleH = thick * 2 + gap;

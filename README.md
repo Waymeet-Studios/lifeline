@@ -1,6 +1,6 @@
 # Lifeline
 
-An original one-thumb browser game prototype by Waymeet Studios. First night on the Moon: you drive a tracked tank along the ground. A short slide on the drag strip under the moon moves it, and a tap or press in the sky throws the net. Shoot the slow ships that already carry an astronaut, then catch them as they drift. When they reach the top of the sky they stop rising and glide sideways along that edge. They are lost only if they leave a side. First Night has three waves and twelve friends to save. Stars come from how many you catch.
+An original one-thumb browser game prototype by Waymeet Studios. First night on the Moon: you drive a tracked tank along the ground. Twin guns stand straight up on the hull and fire two parallel streams. A short slide on the drag strip under the moon moves it, and a tap or press in the sky throws the net, which stays tied to the tank by a rope. Shoot the slow ships that already carry an astronaut, then catch them as they drift. When they reach the top of the sky they stop rising and glide sideways along that edge. They are lost only if they leave a side. First Night has three waves and twelve friends to save. Stars come from how many you catch.
 
 **Play:** https://waymeet-studios.github.io/lifeline/
 
