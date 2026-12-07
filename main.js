@@ -59,9 +59,23 @@
 
    Level mode sizes itself to the visible screen. Landscape (wider than tall)
    is the layout the night is balanced for. It is not keyed on width alone,
-   so a wide portrait screen keeps the portrait tuning. A drag strip sits
-   under the moon. A press in the sky throws the net. Classic mode stays on
-   the 390 by 844 field.
+   so a wide portrait screen keeps the portrait tuning. A slider in the
+   bottom left moves the mech. A tap on the right half throws the net.
+   Classic mode stays on the 390 by 844 field.
+
+   ?bot=lag20  ?bot=lag30
+     Level mode. A chase seen 0.20 or 0.30 seconds late, at the tuned bot
+     speed, then the net. The portrait slider itself is 1.25 times faster.
+   ?bot=noisy
+     Level mode. Chase with aim noise of plus or minus 20 pixels.
+   ?bot=noisy30
+     Level mode. Chase with aim noise of plus or minus 30 pixels.
+   ?bot=thumb
+     Level mode. Same aim as a short lag, driven like the slider: full thumb
+     speed left or right, and a stop when the aim is already close.
+   ?insets=0,47,21,47
+     With ?test=1, pads the frame top, right, bottom, left in CSS pixels.
+     A real phone uses env(safe-area-inset-*) instead.
 
    ?seed=12345
      Pins the first round. The next Play again uses the next seed in the series.
@@ -96,6 +110,8 @@
   var VIS_HALF = 23;
   var MOVE_SPEED = 0.75 * W;
   var playerSpeed = 1.6 * W;
+  var NARROW_FIELD_W = 800;
+  var NARROW_FIELD_SPEED = 1.1;
   var FIRE_EVERY = 1 / 6;
   var SHOT_SPEED = SHIP_TOP / 0.55;
   var V_GRAV = 400;
@@ -264,7 +280,7 @@
   var botName = params.get('bot');
   if (botName === 'human' || botName === 'delayed') botName = 'sloppy';
   var classicBotOk = botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand';
-  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy';
+  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy' || botName === 'noisy30' || botName === 'lag20' || botName === 'lag30' || botName === 'thumb';
   var botMode = '';
   if (gameMode === 'classic') {
     if (classicBotOk) botMode = botName;
@@ -298,7 +314,15 @@
   var nextBtn = document.getElementById('action-next');
   var bannerEl = document.getElementById('banner');
   var calloutEl = document.getElementById('callout');
-  var stripEl = document.getElementById('strip');
+  var dockEl = document.getElementById('dock');
+  var stickEl = document.getElementById('stick');
+  var stickThumbEl = document.getElementById('stick-thumb');
+  var netHintEl = document.getElementById('net-hint');
+  var testInsets = null;
+  if (testMode && params.get('insets')) {
+    var insetBits = params.get('insets').split(',');
+    if (insetBits.length === 4) testInsets = insetBits;
+  }
   var humansEl = document.getElementById('humans');
   var waveLineEl = document.getElementById('wave-line');
   var vmarks = [];
@@ -398,7 +422,9 @@
   var levelScaleY = 1;
   var wideLayout = false;
   var launchedN = 0;
-  var stripPointer = null;
+  var enteredN = 0;
+  var stickPointer = null;
+  var stickDir = 0;
   var bannerMain = '';
   var niceT = 0;
   var gotNice = false;
@@ -1932,8 +1958,10 @@
         var s = ships[i];
         var jitter = (rnd() - 0.5) * (RULES.jitter * 2);
         var kind = s.kind || 'carrier';
+        var when = Math.max(0.05, s.t + jitter);
+        if (wideLayout) when *= 1.25;
         var item = {
-          t: Math.max(0.05, s.t + jitter),
+          t: when,
           kind: kind,
           dir: s.dir === 'R' ? -1 : 1,
           lane: s.lane,
@@ -2015,7 +2043,8 @@
     if (!h || h.state === 'saved' || h.state === 'lost') return;
     var dir = item.dir;
     var x = dir > 0 ? -marginPx() : W + marginPx();
-    launchCarrierAt(h, x, skyY(item.lane), dir, item.speed, item.hp || 1);
+    var speed = item.speed || 50;
+    launchCarrierAt(h, x, skyY(item.lane), dir, speed, item.hp || 1);
   }
 
   function nearestChute(x, y) {
@@ -2409,7 +2438,13 @@
       if (a.role === 'carrier' || a.carrying) stepLevelCarrier(a, dt);
       else if (a.kind === 'dart') stepLevelDart(a, dt);
       else stepLevelCombat(a, dt);
-      if (!a.dead) noteSpeed(a);
+      if (!a.dead) {
+        noteSpeed(a);
+        if (!a.sawField && a.x >= 0 && a.x <= W && a.y >= 0 && a.y <= GROUND) {
+          a.sawField = true;
+          enteredN += 1;
+        }
+      }
       if (ended) return;
     }
   }
@@ -2569,8 +2604,6 @@
       var item = wave.items[i];
       if (item.spawned || waveTime + 1e-9 < item.t) continue;
       item.spawned = true;
-      if (wideLayout && item.kind === 'dart' && (Math.round(item.t * 10) % 3 !== 0)) continue;
-      if (wideLayout && item.kind !== 'carrier' && item.kind !== 'dart' && (Math.round(item.t * 10) % 2 === 0)) continue;
       launchedN += 1;
       if (item.kind === 'carrier') launchCarrier(item);
       else if (item.kind === 'dart') launchDart(item);
@@ -2846,6 +2879,7 @@
     offscreenShots = 0;
     minShotSee = 99;
     launchedN = 0;
+    enteredN = 0;
     hitLog = [];
     reseed((baseSeed + (roundIndex - 1) * 9973) >>> 0);
     buildSchedule();
@@ -3151,20 +3185,24 @@
     return clamp(shipX < W / 2 ? shipX + 130 : shipX - 130, minX(), maxX());
   }
 
-  function sloppyAim() {
+  function lagAim(seconds) {
     var now = levelChaseX();
     sloppyQ.push(now);
-    var lag = Math.round(0.35 / STEP);
+    var lag = Math.round(seconds / STEP);
     if (sloppyQ.length <= lag) return shipX;
     return sloppyQ.shift();
   }
 
-  function noiseStep(dt) {
+  function sloppyAim() {
+    return lagAim(0.35);
+  }
+
+  function noiseStep(dt, span) {
     noiseT -= dt;
     if (noiseT <= 0) {
       noiseT = 0.45;
       noiseState = (Math.imul(noiseState, 1664525) + 1013904223) >>> 0;
-      noiseOff = ((noiseState % 4001) / 4000 - 0.5) * 40;
+      noiseOff = ((noiseState % 4001) / 4000 - 0.5) * span;
     }
     return noiseOff;
   }
@@ -3183,21 +3221,31 @@
       }
       return;
     }
-    var human = pointerHeld || keyLeft || keyRight;
+    var human = pointerHeld || stickDir || keyLeft || keyRight;
     var moveSpeed = (human ? playerSpeed : MOVE_SPEED) * (netLine ? 0.72 : 1);
     var target = null;
-    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy' || mode === 'lead' || mode === 'noisy';
+    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy' || mode === 'lead' || mode === 'noisy' || mode === 'noisy30' || mode === 'lag20' || mode === 'lag30' || mode === 'thumb';
     if (mode === 'hide') target = dodgeLevel(hideHome);
     else if (mode === 'stall') target = stallAim();
     else if (mode === 'defend') target = dodgeLevel(stallAim());
     else if (mode === 'camp') target = dodgeLevel(W / 2);
     else if (mode === 'sloppy') target = wideLayout ? dodgeLevel(sloppyAim()) : sloppyAim();
-    else if (mode === 'chase') target = levelChaseX();
+    else if (mode === 'lag20' || mode === 'lag30') {
+      target = dodgeLevel(lagAim(mode === 'lag20' ? 0.2 : 0.3));
+    }
+    else if (mode === 'thumb') {
+      var aim = wideLayout ? dodgeLevel(lagAim(0.25)) : lagAim(0.25);
+      var err = aim - shipX;
+      moveSpeed = playerSpeed * (netLine ? 0.72 : 1);
+      if (Math.abs(err) <= 18) target = shipX;
+      else target = shipX + (err > 0 ? moveSpeed : -moveSpeed) * dt;
+    } else if (mode === 'chase') target = levelChaseX();
     else if (mode === 'react' || mode === 'lead') {
       target = dodgeLevel(levelChaseX());
-    } else if (mode === 'noisy') {
-      target = dodgeLevel(levelChaseX() + noiseStep(dt));
+    } else if (mode === 'noisy' || mode === 'noisy30') {
+      target = dodgeLevel(levelChaseX() + noiseStep(dt, mode === 'noisy30' ? 60 : 40));
     } else if (pointerHeld) target = pointerTarget;
+    else if (stickDir) target = shipX + stickDir * playerSpeed * dt;
     else if (keyLeft && !keyRight) target = shipX - playerSpeed * dt;
     else if (keyRight && !keyLeft) target = shipX + playerSpeed * dt;
     else return;
@@ -3458,7 +3506,9 @@
     }
     for (i = 0; i < hmarks.length; i++) hmarks[i].className = i < integrity ? 'hmark on' : 'hmark';
     hudEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
-    if (stripEl && gameMode !== 'classic') stripEl.hidden = phase !== 'play';
+    var showHands = gameMode !== 'classic' && phase === 'play';
+    if (stickEl) stickEl.hidden = !showHands;
+    if (netHintEl) netHintEl.hidden = !showHands;
     stageEl.setAttribute('data-phase', phase);
     if (bannerEl) {
       if (bannerMain && phase === 'play') {
@@ -3613,6 +3663,7 @@
     snap.offscreenShots = offscreenShots;
     snap.minShotSee = minShotSee > 90 ? null : Math.round(minShotSee * 100) / 100;
     snap.launched = launchedN;
+    snap.entered = enteredN;
     snap.wide = wideLayout;
     snap.viewW = W;
     snap.viewH = H;
@@ -3715,13 +3766,18 @@
       frameEl.style.left = left + 'px';
       frameEl.style.width = vw + 'px';
       frameEl.style.height = vh + 'px';
+      if (testInsets) {
+        frameEl.style.padding = testInsets[0] + 'px ' + testInsets[1] + 'px ' + testInsets[2] + 'px ' + testInsets[3] + 'px';
+      }
     }
     if (gameMode === 'classic') {
       stageEl.classList.add('classic');
       stageEl.classList.remove('level');
       stageEl.classList.remove('landscape');
       stageEl.classList.remove('portrait');
-      if (stripEl) stripEl.hidden = true;
+      if (stickEl) stickEl.hidden = true;
+      if (netHintEl) netHintEl.hidden = true;
+      if (dockEl) dockEl.hidden = true;
       var fw = frameEl ? frameEl.clientWidth : vw;
       var fh = frameEl ? frameEl.clientHeight : vh;
       var aspect = 390 / 844;
@@ -3741,7 +3797,7 @@
     wideLayout = wide;
     stageEl.classList.toggle('landscape', wide);
     stageEl.classList.toggle('portrait', !wide);
-    if (stripEl) stripEl.hidden = phase !== 'play';
+    if (dockEl) dockEl.hidden = wide || phase !== 'play';
     var rect = canvas.getBoundingClientRect();
     var nw = Math.max(160, Math.round(rect.width));
     var nh = Math.max(140, Math.round(rect.height));
@@ -3764,12 +3820,13 @@
     if (levelScaleY < 0.32) levelScaleY = 0.32;
     if (levelScaleY > 1.05) levelScaleY = 1.05;
     levelScaleX = W / 390;
-    MOVE_SPEED = 0.75 * W;
-    playerSpeed = 1.6 * W;
+    var narrowBoost = (wide && W < NARROW_FIELD_W) ? NARROW_FIELD_SPEED : 1;
+    MOVE_SPEED = 0.75 * W * narrowBoost;
+    playerSpeed = 1.6 * W * (wide ? 1 : 1.25) * narrowBoost;
     SHOT_SPEED = Math.max(160, span / 0.55);
     if (LEVELS[0]) {
       LEVELS[0].drift = wide ? 110 : 96;
-      LEVELS[0].netSpeed = Math.round(560 * levelScaleY);
+      LEVELS[0].netSpeed = Math.round(560 * levelScaleY * (wide ? 1.1 : 1));
       LEVELS[0].netReel = Math.round(720 * levelScaleY);
       LEVELS[0].netRadius = 18;
     }
@@ -4372,38 +4429,63 @@
     return ((e.clientX - rect.left) / rect.width) * W;
   }
 
-  var stripLastX = 0;
-
-  function dragGain(cssDx) {
-    var mag = Math.abs(cssDx);
-    return 1.55 + Math.min(0.95, mag / 16);
+  function stickAxis(clientX) {
+    if (!stickEl) return 0;
+    var rect = stickEl.getBoundingClientRect();
+    var dx = clientX - (rect.left + rect.width / 2);
+    if (Math.abs(dx) < 16) return 0;
+    return dx < 0 ? -1 : 1;
   }
 
-  function onStripDown(e) {
+  function placeThumb(clientX) {
+    if (!stickEl || !stickThumbEl) return;
+    var rect = stickEl.getBoundingClientRect();
+    var dx = clientX - (rect.left + rect.width / 2);
+    var limit = Math.max(0, rect.width / 2 - 18);
+    if (dx > limit) dx = limit;
+    if (dx < -limit) dx = -limit;
+    stickThumbEl.style.transform = 'translateX(' + dx + 'px)';
+  }
+
+  function onStickDown(e) {
     if (phase !== 'play' || botMode || gameMode === 'classic') return;
-    if (stripPointer !== null) return;
-    stripPointer = e.pointerId;
-    pointerHeld = true;
-    pointerTarget = shipX;
-    stripLastX = e.clientX;
-    try { stripEl.setPointerCapture(e.pointerId); } catch (err) {}
+    if (stickPointer !== null) return;
+    stickPointer = e.pointerId;
+    stickDir = stickAxis(e.clientX);
+    if (stickEl) stickEl.classList.add('held');
+    placeThumb(e.clientX);
+    try { stickEl.setPointerCapture(e.pointerId); } catch (err) {}
     e.preventDefault();
+    e.stopPropagation();
   }
 
-  function onStripMove(e) {
-    if (e.pointerId !== stripPointer || !stripEl) return;
-    var rect = stripEl.getBoundingClientRect();
-    var cssDx = e.clientX - stripLastX;
-    stripLastX = e.clientX;
-    if (!rect.width) return;
-    var span = maxX() - minX();
-    var gameDx = (cssDx / rect.width) * span * dragGain(cssDx);
-    pointerTarget = clamp(pointerTarget + gameDx, minX(), maxX());
+  function onStickMove(e) {
+    if (e.pointerId !== stickPointer) return;
+    stickDir = stickAxis(e.clientX);
+    placeThumb(e.clientX);
+  }
+
+  function endStick(e) {
+    if (e.pointerId !== stickPointer) return false;
+    stickPointer = null;
+    stickDir = 0;
+    if (stickEl) stickEl.classList.remove('held');
+    if (stickThumbEl) stickThumbEl.style.transform = '';
+    return true;
+  }
+
+  function rightHalfTap(e) {
+    if (!stageEl) return false;
+    if (e.target && e.target.closest && e.target.closest('#stick, #mute, #actions, #overlay')) return false;
+    var rect = stageEl.getBoundingClientRect();
+    if (!rect.width) return false;
+    return e.clientX >= rect.left + rect.width / 2;
   }
 
   function onPointerDown(e) {
     if (phase !== 'play' || botMode) return;
     if (gameMode !== 'classic') {
+      if (!rightHalfTap(e)) return;
       e.preventDefault();
       ensureAudio();
       fireNet();
@@ -4423,11 +4505,7 @@
   }
 
   function onPointerUp(e) {
-    if (e.pointerId === stripPointer) {
-      stripPointer = null;
-      pointerHeld = false;
-      return;
-    }
+    if (endStick(e)) return;
     if (e.pointerId !== pointerId) return;
     pointerId = null;
     pointerHeld = false;
@@ -4806,10 +4884,9 @@
   });
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
-  if (stripEl) {
-    stripEl.addEventListener('pointerdown', onStripDown);
-    stripEl.addEventListener('pointermove', onStripMove);
-  }
+  if (stickEl) stickEl.addEventListener('pointerdown', onStickDown);
+  if (dockEl) dockEl.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onStickMove);
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('pointercancel', onPointerUp);
   window.addEventListener('keydown', onKeyDown);
@@ -4864,9 +4941,10 @@
       },
       holdAt: function (x) {
         pointerHeld = true;
+        stickDir = 0;
         pointerTarget = clamp(x, minX(), maxX());
       },
-      releasePointer: function () { pointerHeld = false; },
+      releasePointer: function () { pointerHeld = false; stickDir = 0; },
       spawnFalling: spawnFalling,
       spawnAlien: debugSpawn,
       clearField: clearField,

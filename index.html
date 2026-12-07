@@ -12,6 +12,7 @@
   <div id="frame">
     <div id="stage">
       <canvas id="game" width="390" height="844"></canvas>
+      <div id="dock" hidden></div>
       <button id="mute" type="button" aria-pressed="false" aria-label="Mute sound">Sound on</button>
       <div id="hud" hidden>
         <div id="readout">
@@ -25,8 +26,9 @@
           </div>
         </div>
       </div>
-      <p id="hint" hidden>Drag the bar. Tap the sky to throw the net.</p>
-      <div id="strip" hidden>DRAG</div>
+      <p id="hint" hidden>Slide the left control. Tap the right side to throw the net.</p>
+      <div id="stick" hidden aria-label="Move"><span id="stick-thumb"></span></div>
+      <p id="net-hint" hidden>NET</p>
       <p id="banner" hidden></p>
       <p id="callout" hidden>Nice save!</p>
       <div id="overlay">
