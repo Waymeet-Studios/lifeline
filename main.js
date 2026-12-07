@@ -2458,6 +2458,7 @@
   function fireNet() {
     if (netLine || phase !== 'play' || ended || gameMode === 'classic') return false;
     netLine = { x: shipX, y: SHIP_TOP, vy: -(lv('netSpeed', 560)), caught: null };
+    netFromSide = armBarrel();
     return true;
   }
 
@@ -2830,6 +2831,10 @@
     warnings = [];
     enemyShots = [];
     netLine = null;
+    gunSide = 0;
+    recoilSide = 0;
+    recoilStart = -10;
+    netFromSide = 0;
     maxPartSeen = 0;
     offscreenShots = 0;
     minShotSee = 99;
@@ -3197,13 +3202,18 @@
   function levelFire(dt) {
     fireCd -= dt;
     if (fireCd <= 0) {
+      var side = armBarrel();
+      var tip = barrelTip(side, 0);
       shots.push({
         x: shipX,
         y: SHIP_TOP,
         prevY: SHIP_TOP,
         w: 4,
         h: 16,
-        vy: SHOT_SPEED
+        vy: SHOT_SPEED,
+        ox: tip.x - shipX,
+        oy: tip.y - SHIP_TOP,
+        born: backdropTime
       });
       fireCd += FIRE_EVERY;
       if (fireCd < 0) fireCd = FIRE_EVERY;
@@ -3277,19 +3287,23 @@
   }
 
   function drawNet() {
-    if (!netLine) return;
-    ctx.fillStyle = '#7af6ff';
-    var top = Math.min(netLine.y, SHIP_TOP);
-    var bot = Math.max(netLine.y, SHIP_TOP);
-    drawRect(netLine.x - 1, top, 2, bot - top);
-    var x0 = Math.min(shipX, netLine.x);
-    drawRect(x0, SHIP_TOP - 2, Math.abs(shipX - netLine.x) + 2, 2);
-    ctx.fillStyle = '#ffc233';
-    drawRect(netLine.x - 12, netLine.y - 5, 24, 8);
-    ctx.fillStyle = '#fff6ea';
-    drawRect(netLine.x - 10, netLine.y + 3, 3, 6);
-    drawRect(netLine.x - 2, netLine.y + 3, 3, 6);
-    drawRect(netLine.x + 6, netLine.y + 3, 3, 6);
+    if (!netLine || gameMode === 'classic') return;
+    mechRum = Math.abs(shipX - mechPrevX) > 0.4 ? 0 : Math.sin(backdropTime * 14) * 0.45;
+    var muzzle = barrelTip(netFromSide, 0);
+    var goingUp = !netLine.caught && netLine.vy < 0;
+    var open = 1;
+    var cx = netLine.x;
+    var cy = netLine.y;
+    if (goingUp) {
+      var traveled = SHIP_TOP - netLine.y;
+      open = traveled / 48;
+      if (open < 0) open = 0;
+      if (open > 1) open = 1;
+      cx = muzzle.x + (netLine.x - muzzle.x) * open;
+      cy = muzzle.y + (netLine.y - muzzle.y) * open;
+    }
+    var spread = open * open * (3 - 2 * open);
+    drawBowl(cx, cy, -Math.PI / 2, 18 * (0.22 + 0.78 * spread));
   }
 
   function drawWarnings() {
@@ -3359,12 +3373,8 @@
       ctx.fillStyle = '#fff6ea';
       drawRect(f.x - 2, f.y - 2, 4, 4);
     }
-    ctx.fillStyle = '#ffc233';
-    for (i = 0; i < shots.length; i++) {
-      var s = shots[i];
-      drawRect(s.x - s.w / 2, s.y, s.w, s.h);
-    }
     drawPlayer();
+    for (i = 0; i < shots.length; i++) drawLevelShot(shots[i]);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     var heavy = partLive.length > 280;
@@ -3979,34 +3989,270 @@
 
   var mechPrevX = 0;
   var mechPhase = 0;
+  var gunSide = 0;
+  var recoilSide = 0;
+  var recoilStart = -10;
+  var netFromSide = 0;
+  var mechRum = 0;
+  var MECH_U = 46 / 80;
+  var MECH_WHEELS = [-28, -16, -5, 6, 17, 29];
+
+  function armBarrel() {
+    recoilSide = gunSide;
+    gunSide = gunSide ? 0 : 1;
+    recoilStart = backdropTime;
+    return recoilSide;
+  }
+
+  function barrelRecoil(side) {
+    if (side !== recoilSide) return 0;
+    var age = backdropTime - recoilStart;
+    if (age < 0 || age > 0.22) return 0;
+    var u = age / 0.22;
+    if (u < 0.28) return u / 0.28;
+    var back = 1 - (u - 0.28) / 0.72;
+    return back > 0 ? back : 0;
+  }
+
+  function mxu(n) { return shipX + n * MECH_U; }
+  function myu(n) { return SHIP_Y + 10 + mechRum + n * MECH_U; }
+
+  function barrelTip(side, recoil) {
+    var elev = 76 * Math.PI / 180;
+    var dx = Math.cos(elev);
+    var dy = -Math.sin(elev);
+    var ang = Math.atan2(dy, dx);
+    var thick = 6.2;
+    var gap = 1.4;
+    var yb = (side ? 1 : -1) * (thick * 0.5 + gap * 0.5);
+    var slide = recoil * 11;
+    var tip = 16 - slide + 20 + 7;
+    var lx = tip * MECH_U;
+    var ly = yb * MECH_U;
+    return {
+      x: mxu(16) + Math.cos(ang) * lx - Math.sin(ang) * ly,
+      y: myu(-48) + Math.sin(ang) * lx + Math.cos(ang) * ly
+    };
+  }
+
+  function drawLevelShot(s) {
+    var blend = 1;
+    if (typeof s.born === 'number') {
+      blend = (backdropTime - s.born) / 0.07;
+      if (blend < 0) blend = 0;
+      if (blend > 1) blend = 1;
+    }
+    ctx.fillStyle = '#ffc233';
+    if (blend >= 1) {
+      drawRect(s.x - s.w / 2, s.y, s.w, s.h);
+      return;
+    }
+    var elev = 76 * Math.PI / 180;
+    var dirX = Math.cos(elev);
+    var dirY = -Math.sin(elev);
+    var tuck = (1 - blend) * 6;
+    var tilt = (1 - blend) * Math.atan2(dirX, -dirY);
+    var y0 = -s.h * (1 - blend);
+    ctx.save();
+    ctx.translate(
+      s.x + (s.ox || 0) * (1 - blend) - dirX * tuck,
+      s.y + (s.oy || 0) * (1 - blend) - dirY * tuck
+    );
+    ctx.rotate(tilt);
+    ctx.fillRect(-s.w / 2, y0, s.w, s.h);
+    ctx.restore();
+  }
+
+  function drawBowl(hx, hy, ang, R) {
+    function pt(phi, a) {
+      var rad = R * Math.sin(phi);
+      return {
+        x: -R * Math.cos(phi) + Math.cos(a) * rad * 0.16,
+        y: Math.sin(a) * rad
+      };
+    }
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(ang);
+    ctx.strokeStyle = '#f4f1ea';
+    ctx.lineWidth = R > 8 ? 1.25 : 1;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    var steps = 10;
+    var s;
+    var i;
+    var k;
+    ctx.beginPath();
+    for (s = 0; s <= steps; s++) {
+      var left = pt((Math.PI / 2) * (1 - s / steps), -Math.PI / 2);
+      if (s === 0) ctx.moveTo(left.x, left.y);
+      else ctx.lineTo(left.x, left.y);
+    }
+    for (s = 0; s <= steps; s++) {
+      var right = pt((Math.PI / 2) * (s / steps), Math.PI / 2);
+      ctx.lineTo(right.x, right.y);
+    }
+    ctx.stroke();
+    var merA = -0.9;
+    for (i = 0; i < 5; i++) {
+      ctx.beginPath();
+      for (k = 0; k <= 8; k++) {
+        var mp = pt((Math.PI / 2) * (k / 8), merA);
+        if (k === 0) ctx.moveTo(mp.x, mp.y);
+        else ctx.lineTo(mp.x, mp.y);
+      }
+      ctx.stroke();
+      merA += 0.45;
+    }
+    ctx.beginPath();
+    for (k = 0; k <= 20; k++) {
+      var rp = pt(Math.PI / 2, (k / 20) * Math.PI * 2);
+      if (k === 0) ctx.moveTo(rp.x, rp.y);
+      else ctx.lineTo(rp.x, rp.y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    var ball = R > 10 ? 2.2 : 1.3;
+    for (i = 0; i < 8; i++) {
+      var bp = pt(Math.PI / 2, (i / 8) * Math.PI * 2);
+      ctx.fillStyle = '#d7dee6';
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, ball, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   function drawMech() {
-    var x = shipX;
-    var y = SHIP_Y;
-    var moving = Math.abs(x - mechPrevX) > 0.4;
-    mechPrevX = x;
+    var moving = Math.abs(shipX - mechPrevX) > 0.4;
+    mechRum = moving ? 0 : Math.sin(backdropTime * 14) * 0.45;
+    mechPrevX = shipX;
     if (moving) mechPhase += 0.55;
-    var stride = moving ? Math.sin(mechPhase) : 0;
-    ctx.fillStyle = '#3a2a22';
-    drawRect(x - 14, y + 4, 8, 8 + stride * 4);
-    drawRect(x + 6, y + 4, 8, 8 - stride * 4);
-    ctx.fillStyle = '#6b4a32';
-    drawRect(x - 16, y + 10 + stride * 3, 10, 4);
-    drawRect(x + 6, y + 10 - stride * 3, 10, 4);
-    ctx.fillStyle = '#c46a3a';
-    drawRect(x - 12, y - 8, 24, 14);
-    ctx.fillStyle = '#8d4630';
-    drawRect(x - 12, y - 8, 4, 14);
-    ctx.fillStyle = '#2a241c';
-    drawRect(x - 8, y - 18, 16, 10);
-    ctx.fillStyle = '#c6ff3a';
-    drawRect(x - 5, y - 14, 10, 3);
-    ctx.fillStyle = '#8d4630';
-    drawRect(x + 8, y - 14, 10, 5);
-    ctx.fillStyle = '#2ef5e6';
-    drawRect(x + 16, y - 16, 5, 7);
-    ctx.fillStyle = '#6b4a32';
-    drawRect(x - 18, y - 6, 6, 10);
+    var u = MECH_U;
+    var shift = (mechPhase * 3) % 5;
+    ctx.fillStyle = '#121418';
+    drawRect(mxu(-40), myu(-18), 80 * u, 18 * u);
+    ctx.fillStyle = '#3a424c';
+    var wi;
+    for (wi = 0; wi < 6; wi++) {
+      ctx.beginPath();
+      ctx.arc(mxu(MECH_WHEELS[wi]), myu(-9), (wi === 0 ? 5 : 3.6) * u, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#8d98a3';
+    var lug;
+    for (lug = -40; lug < 38; lug += 5) {
+      drawRect(mxu(lug - shift), myu(-2.2), 2.4 * u, 2.2 * u);
+    }
+    ctx.fillStyle = '#3c4650';
+    drawRect(mxu(-36), myu(-18), 72 * u, 8 * u);
+    ctx.fillStyle = '#3de0d2';
+    drawRect(mxu(-22), myu(-16.2), 2 * u, 1.4 * u);
+    drawRect(mxu(-2), myu(-16.2), 2 * u, 1.4 * u);
+    drawRect(mxu(18), myu(-16.2), 2 * u, 1.4 * u);
+    ctx.fillStyle = '#4a5560';
+    drawRect(mxu(-36), myu(-34), 70 * u, 16 * u);
+    ctx.fillStyle = '#b7c2cc';
+    drawRect(mxu(-36), myu(-34), 70 * u, u);
+    ctx.fillStyle = '#1a2026';
+    drawRect(mxu(-30), myu(-26), 58 * u, u * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(mxu(32), myu(-34));
+    ctx.lineTo(mxu(46), myu(-24));
+    ctx.lineTo(mxu(32), myu(-18));
+    ctx.closePath();
+    ctx.fillStyle = '#5c6772';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(mxu(-34), myu(-34));
+    ctx.lineTo(mxu(-34), myu(-46));
+    ctx.lineTo(mxu(-22), myu(-54));
+    ctx.lineTo(mxu(-8), myu(-54));
+    ctx.lineTo(mxu(-4), myu(-34));
+    ctx.closePath();
+    ctx.fillStyle = '#6a7682';
+    ctx.fill();
+    ctx.fillStyle = '#d5dee8';
+    drawRect(mxu(-33), myu(-46), 20 * u, u);
+    ctx.fillStyle = '#3de0d2';
+    drawRect(mxu(-24), myu(-48), 12 * u, 2.2 * u);
+    var ox = mxu(16);
+    var deck = myu(-34);
+    ctx.fillStyle = '#242b32';
+    drawRect(ox - 13 * u, deck - u, 26 * u, u);
+    ctx.fillStyle = '#5c6772';
+    drawRect(ox - 13 * u, deck - 5.2 * u, 26 * u, 5.2 * u);
+    ctx.fillStyle = '#9aa6b3';
+    drawRect(ox - 11 * u, deck - 4.4 * u, 1.4 * u, 1.4 * u);
+    drawRect(ox + 9.6 * u, deck - 4.4 * u, 1.4 * u, 1.4 * u);
+    drawRect(ox - 11 * u, deck - 2 * u, 1.4 * u, 1.4 * u);
+    drawRect(ox + 9.6 * u, deck - 2 * u, 1.4 * u, 1.4 * u);
+    ctx.fillStyle = '#2a323a';
+    drawRect(ox - 3.2 * u, myu(-44), 6.4 * u, 10 * u);
+    ctx.fillStyle = '#5a6570';
+    ctx.beginPath();
+    ctx.arc(ox, myu(-48), 8.2 * u, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#12161c';
+    ctx.beginPath();
+    ctx.arc(ox, myu(-48), 4.6 * u, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#3de0d2';
+    ctx.lineWidth = Math.max(1, u * 0.8);
+    ctx.beginPath();
+    ctx.arc(ox, myu(-48), 6 * u, 0.4, 2.2);
+    ctx.stroke();
+    var elev = 76 * Math.PI / 180;
+    var cdx = Math.cos(elev);
+    var cdy = -Math.sin(elev);
+    var ang = Math.atan2(cdy, cdx);
+    var thick = 6.2 * u;
+    var gap = 1.4 * u;
+    var cradleH = thick * 2 + gap;
+    var breechBack = -u;
+    var breechFront = 16 * u;
+    ctx.save();
+    ctx.translate(ox, myu(-48));
+    ctx.rotate(ang);
+    var side;
+    for (side = 0; side < 2; side++) {
+      var yb = (side ? 1 : -1) * (thick * 0.5 + gap * 0.5);
+      var slide = barrelRecoil(side) * 11 * u;
+      var bx = breechFront - slide;
+      var blen = 20 * u;
+      ctx.fillStyle = '#141a20';
+      ctx.fillRect(bx, yb - thick / 2, blen, thick);
+      ctx.fillStyle = '#e7eef4';
+      ctx.fillRect(bx, yb - thick / 2, blen, Math.max(1, thick * 0.22));
+      var brake = bx + blen;
+      var bw = thick * 1.55;
+      var bh = 7 * u;
+      ctx.fillStyle = '#2a3036';
+      ctx.fillRect(brake, yb - bw / 2, bh, bw);
+      ctx.fillStyle = '#07080c';
+      ctx.fillRect(brake + 1.6 * u, yb - bw * 0.28, 1.4 * u, bw * 0.56);
+      if (barrelRecoil(side) > 0.45) {
+        ctx.fillStyle = '#fff4dc';
+        ctx.fillRect(brake + bh, yb - u, 2 * u, 2 * u);
+        ctx.fillStyle = '#ff8a2a';
+        ctx.fillRect(brake + bh - u, yb - 2 * u, 4 * u, u);
+      }
+    }
+    ctx.fillStyle = '#232a32';
+    ctx.fillRect(breechBack, -cradleH / 2, breechFront - breechBack, cradleH);
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.fillRect(breechBack, -cradleH / 2, breechFront - breechBack, Math.max(1, u * 0.5));
+    ctx.fillStyle = '#3de0d2';
+    ctx.fillRect(breechFront - 2.6 * u, -u * 0.7, 1.4 * u, u * 0.5);
+    ctx.fillRect(breechFront - 2.6 * u, u * 0.2, 1.4 * u, u * 0.5);
+    ctx.restore();
+    if (moving) {
+      ctx.fillStyle = 'rgba(176,164,140,0.65)';
+      var di;
+      for (di = 0; di < 3; di++) {
+        drawRect(mxu(-28 - ((mechPhase * 4 + di * 6) % 16)), myu(-1), 2 * u, u);
+      }
+    }
   }
 
   function drawPlayer() {
