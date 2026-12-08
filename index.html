@@ -14,6 +14,7 @@
       <canvas id="game" width="390" height="844"></canvas>
       <div id="dock" hidden></div>
       <button id="mute" type="button" aria-pressed="false" aria-label="Mute sound">Sound on</button>
+      <button id="pause" type="button" hidden>Pause</button>
       <div id="hud" hidden>
         <div id="readout">
           <div id="score-line"><span id="score">0</span></div>
@@ -42,6 +43,13 @@
           <button id="action-levels" type="button" hidden>Levels</button>
           <button id="action-next" type="button" hidden>Next night</button>
         </div>
+        <div id="control-row">
+          <span id="control-label">Controls</span>
+          <button id="ctrl-slider" type="button" aria-pressed="true">Slider</button>
+          <button id="ctrl-tilt" type="button" aria-pressed="false">Tilt</button>
+          <button id="ctrl-center" type="button" hidden>Re-center</button>
+        </div>
+        <p id="ctrl-note" hidden></p>
         <p id="bot-result"></p>
       </div>
       <div id="turn" role="status">Turn your phone</div>

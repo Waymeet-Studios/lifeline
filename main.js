@@ -73,6 +73,10 @@
    ?bot=thumb
      Level mode. Same aim as a short lag, driven like the slider: full thumb
      speed left or right, and a stop when the aim is already close.
+   ?bot=hand
+     Level mode. A chase seen 0.30 seconds late, driving the real slider:
+     full slider speed, the same 0.15 second ease as a person, and it lets
+     go early enough to stop on the aim. Then the net.
    ?insets=0,47,21,47
      With ?test=1, pads the frame top, right, bottom, left in CSS pixels.
      A real phone uses env(safe-area-inset-*) instead.
@@ -84,6 +88,10 @@
      Desk helpers on window.__lifeline. Off when the query string is empty.
      Classic helpers: snapshot, start, fastForward, pause, resume, setShipX,
      holdAt, releasePointer, spawnFalling, spawnAlien, clearField, freezeSpawns,
+     setTilt. ?tilt=1 starts in tilt mode. setTilt(degrees) feeds a level
+     angle, skipping the motion sensor. Tilt reads deviceorientation only,
+     and asks DeviceOrientationEvent.requestPermission from the Tilt tap.
+     A real phone is not required.
      setCatches, setSeed, hurt, wipe, keepWalkers, stressParticles.
      Level mode snapshot also returns level, wave index and count, wave clock,
      humans, carriers, Darts, saved, lost, kills, hits, score parts, stars,
@@ -110,8 +118,10 @@
   var VIS_HALF = 23;
   var MOVE_SPEED = 0.75 * W;
   var playerSpeed = 1.6 * W;
-  var NARROW_FIELD_W = 800;
-  var NARROW_FIELD_SPEED = 1.1;
+  var SLIDER_SPEED = 1;
+  var MECH_EASE = 0.15;
+  var NET_RADIUS = 18;
+  var NET_WIDE = 1.5;
   var FIRE_EVERY = 1 / 6;
   var SHOT_SPEED = SHIP_TOP / 0.55;
   var V_GRAV = 400;
@@ -280,7 +290,7 @@
   var botName = params.get('bot');
   if (botName === 'human' || botName === 'delayed') botName = 'sloppy';
   var classicBotOk = botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand';
-  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy' || botName === 'noisy30' || botName === 'lag20' || botName === 'lag30' || botName === 'thumb';
+  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy' || botName === 'noisy30' || botName === 'lag20' || botName === 'lag30' || botName === 'thumb' || botName === 'hand';
   var botMode = '';
   if (gameMode === 'classic') {
     if (classicBotOk) botMode = botName;
@@ -308,6 +318,7 @@
   var actionBtn = document.getElementById('action');
   var botEl = document.getElementById('bot-result');
   var muteBtn = document.getElementById('mute');
+  var pauseBtn = document.getElementById('pause');
   var turnEl = document.getElementById('turn');
   var levelListEl = document.getElementById('level-list');
   var levelsBtn = document.getElementById('action-levels');
@@ -316,6 +327,11 @@
   var calloutEl = document.getElementById('callout');
   var dockEl = document.getElementById('dock');
   var stickEl = document.getElementById('stick');
+  var ctrlSliderBtn = document.getElementById('ctrl-slider');
+  var ctrlTiltBtn = document.getElementById('ctrl-tilt');
+  var ctrlCenterBtn = document.getElementById('ctrl-center');
+  var ctrlNoteEl = document.getElementById('ctrl-note');
+  var controlRowEl = document.getElementById('control-row');
   var stickThumbEl = document.getElementById('stick-thumb');
   var netHintEl = document.getElementById('net-hint');
   var testInsets = null;
@@ -425,6 +441,18 @@
   var enteredN = 0;
   var stickPointer = null;
   var stickDir = 0;
+  var mechVel = 0;
+  var controlMode = (testMode && params.get('tilt') === '1') ? 'tilt' : 'slider';
+  var tiltZero = 0;
+  var tiltRaw = 0;
+  var tiltSmooth = 0;
+  var tiltTest = null;
+  var tiltHeard = false;
+  var tiltTimer = 0;
+  var paused = false;
+  var TILT_DEAD = 8;
+  var TILT_FULL = 28;
+  var TILT_SILENCE = 3;
   var bannerMain = '';
   var niceT = 0;
   var gotNice = false;
@@ -2698,10 +2726,12 @@
 
   function logLevelBot(cleared) {
     if (!botMode) return;
+    var down = (!cleared && hitLog && hitLog.length) ? hitLog[hitLog.length - 1] : '';
     var line = 'bot=' + botMode +
       ' level=' + levelId +
       ' result=' + (cleared ? 'win' : 'lose') +
       ' cause=' + (cleared ? 'level-clear' : 'ship-down') +
+      (down ? ' down=' + down : '') +
       ' time=' + time.toFixed(1) +
       ' score=' + score +
       ' stars=' + stars +
@@ -2849,6 +2879,7 @@
     waveIndex = 0;
     waveTime = 0;
     subphase = 'arm';
+    mechVel = 0;
     breatherT = 0;
     clearBeatT = 0;
     bannerMain = '';
@@ -2892,6 +2923,13 @@
     floaters.length = 0;
     buildDots();
     phase = 'play';
+    paused = false;
+    if (controlMode === 'tilt' && tiltTest === null) {
+      tiltZero = tiltRaw;
+      tiltSmooth = 0;
+      mechVel = 0;
+    }
+    moveHint();
     overlayEl.hidden = true;
     if (levelListEl) levelListEl.hidden = true;
     if (levelsBtn) levelsBtn.hidden = true;
@@ -3207,6 +3245,48 @@
     return noiseOff;
   }
 
+  function glideMech(desired, dt) {
+    var accel = playerSpeed / MECH_EASE;
+    if (accel < 1) accel = 1;
+    var dv = desired - mechVel;
+    var maxDv = accel * dt;
+    if (Math.abs(dv) <= maxDv) mechVel = desired;
+    else mechVel += dv > 0 ? maxDv : -maxDv;
+    var next = shipX + mechVel * dt;
+    if (next <= minX()) {
+      shipX = minX();
+      if (mechVel < 0) mechVel = 0;
+    } else if (next >= maxX()) {
+      shipX = maxX();
+      if (mechVel > 0) mechVel = 0;
+    } else shipX = next;
+  }
+
+  function tiltReading(e) {
+    var orient = 0;
+    if (screen.orientation && typeof screen.orientation.angle === 'number') orient = screen.orientation.angle;
+    else if (typeof window.orientation === 'number') orient = window.orientation;
+    var raw = e.gamma;
+    if (orient === 90) raw = e.beta;
+    else if (orient === -90 || orient === 270) raw = -(typeof e.beta === 'number' ? e.beta : 0);
+    if (typeof raw !== 'number' || !isFinite(raw)) return;
+    tiltRaw = raw;
+    tiltHeard = true;
+    stopTiltWatch();
+  }
+
+  function tiltAmount(dt) {
+    var rel = tiltTest === null ? (tiltRaw - tiltZero) : tiltTest;
+    var follow = dt / 0.06;
+    if (follow > 1) follow = 1;
+    tiltSmooth += (rel - tiltSmooth) * follow;
+    var mag = Math.abs(tiltSmooth);
+    if (mag <= TILT_DEAD) return 0;
+    var drive = (mag - TILT_DEAD) / (TILT_FULL - TILT_DEAD);
+    if (drive > 1) drive = 1;
+    return tiltSmooth > 0 ? drive : -drive;
+  }
+
   function levelControl(dt) {
     var mode = botMode === 'laststand' ? 'hide' : botMode;
     if (mode === 'idle') return;
@@ -3239,16 +3319,36 @@
       moveSpeed = playerSpeed * (netLine ? 0.72 : 1);
       if (Math.abs(err) <= 18) target = shipX;
       else target = shipX + (err > 0 ? moveSpeed : -moveSpeed) * dt;
+    } else if (mode === 'hand') {
+      var handAim = dodgeLevel(lagAim(0.3));
+      var handErr = handAim - shipX;
+      var handScale = netLine ? 0.72 : 1;
+      var handTop = playerSpeed * handScale;
+      var handAccel = handTop / MECH_EASE;
+      var handStop = (mechVel * mechVel) / (2 * Math.max(1, handAccel));
+      var handDesired = 0;
+      if (Math.abs(handErr) > handStop + 6) handDesired = handErr > 0 ? handTop : -handTop;
+      if (mechVel * handErr < 0 && Math.abs(handErr) > 6) handDesired = handErr > 0 ? handTop : -handTop;
+      glideMech(handDesired, dt);
+      considerNet(16);
+      return;
     } else if (mode === 'chase') target = levelChaseX();
     else if (mode === 'react' || mode === 'lead') {
       target = dodgeLevel(levelChaseX());
     } else if (mode === 'noisy' || mode === 'noisy30') {
       target = dodgeLevel(levelChaseX() + noiseStep(dt, mode === 'noisy30' ? 60 : 40));
     } else if (pointerHeld) target = pointerTarget;
-    else if (stickDir) target = shipX + stickDir * playerSpeed * dt;
-    else if (keyLeft && !keyRight) target = shipX - playerSpeed * dt;
-    else if (keyRight && !keyLeft) target = shipX + playerSpeed * dt;
-    else return;
+    else if (!botMode) {
+      var scale = netLine ? 0.72 : 1;
+      var desired = 0;
+      if (controlMode === 'tilt') desired = tiltAmount(dt) * playerSpeed * scale;
+      else if (stickDir) desired = stickDir * playerSpeed * scale;
+      else if (keyLeft && !keyRight) desired = -playerSpeed * scale;
+      else if (keyRight && !keyLeft) desired = playerSpeed * scale;
+      if (desired === 0 && mechVel === 0) return;
+      glideMech(desired, dt);
+      return;
+    } else return;
     slideTo(target, dt, moveSpeed);
     if (nets) considerNet(mode === 'lead' ? 6 : 16);
     else if (mode === 'camp' && !netLine) wantNet = true;
@@ -3358,7 +3458,7 @@
       cy = muzzle.y + (netLine.y - muzzle.y) * open;
     }
     var spread = open * open * (3 - 2 * open);
-    var rim = 18 * (0.22 + 0.78 * spread);
+    var rim = lv('netRadius', NET_RADIUS) * (0.22 + 0.78 * spread);
     var winch = barrelTip(netFromSide, barrelRecoil(netFromSide));
     var baseX = cx;
     var baseY = cy + rim;
@@ -3507,7 +3607,9 @@
     for (i = 0; i < hmarks.length; i++) hmarks[i].className = i < integrity ? 'hmark on' : 'hmark';
     hudEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
     var showHands = gameMode !== 'classic' && phase === 'play';
-    if (stickEl) stickEl.hidden = !showHands;
+    if (stickEl) stickEl.hidden = !showHands || paused || controlMode === 'tilt';
+    if (hintEl && phase === 'play') hintEl.hidden = !!paused;
+    if (pauseBtn) pauseBtn.hidden = !!botMode || paused || phase !== 'play' || ended;
     if (netHintEl) netHintEl.hidden = !showHands;
     stageEl.setAttribute('data-phase', phase);
     if (bannerEl) {
@@ -3665,6 +3767,7 @@
     snap.launched = launchedN;
     snap.entered = enteredN;
     snap.wide = wideLayout;
+    snap.netRadius = lv('netRadius', NET_RADIUS);
     snap.viewW = W;
     snap.viewH = H;
     snap.ceiling = CEILING;
@@ -3820,15 +3923,14 @@
     if (levelScaleY < 0.32) levelScaleY = 0.32;
     if (levelScaleY > 1.05) levelScaleY = 1.05;
     levelScaleX = W / 390;
-    var narrowBoost = (wide && W < NARROW_FIELD_W) ? NARROW_FIELD_SPEED : 1;
-    MOVE_SPEED = 0.75 * W * narrowBoost;
-    playerSpeed = 1.6 * W * (wide ? 1 : 1.25) * narrowBoost;
+    MOVE_SPEED = 0.75 * W;
+    playerSpeed = wide ? SLIDER_SPEED * W : 1.6 * W * 1.25;
     SHOT_SPEED = Math.max(160, span / 0.55);
     if (LEVELS[0]) {
       LEVELS[0].drift = wide ? 110 : 96;
       LEVELS[0].netSpeed = Math.round(560 * levelScaleY * (wide ? 1.1 : 1));
       LEVELS[0].netReel = Math.round(720 * levelScaleY);
-      LEVELS[0].netRadius = 18;
+      LEVELS[0].netRadius = wide ? NET_RADIUS * NET_WIDE : NET_RADIUS;
     }
     shipX = clamp(shipX || W / 2, minX(), maxX());
     if (Math.abs(prevW - W) > 2 || Math.abs(prevH - H) > 2) parkField();
@@ -4476,7 +4578,7 @@
 
   function rightHalfTap(e) {
     if (!stageEl) return false;
-    if (e.target && e.target.closest && e.target.closest('#stick, #mute, #actions, #overlay')) return false;
+    if (e.target && e.target.closest && e.target.closest('#stick, #mute, #pause, #actions, #overlay')) return false;
     var rect = stageEl.getBoundingClientRect();
     if (!rect.width) return false;
     return e.clientX >= rect.left + rect.width / 2;
@@ -4868,6 +4970,7 @@
 
   actionBtn.addEventListener('click', function () {
     ensureAudio();
+    if (paused) { resumePlay(); return; }
     if (gameMode !== 'classic') { onLevelClick(); return; }
     resetRound();
   });
@@ -4882,6 +4985,135 @@
     muted = !muted;
     updateMute();
   });
+  function moveHint() {
+    if (!hintEl) return;
+    hintEl.textContent = controlMode === 'tilt'
+      ? 'Tilt the phone to move. Tap the right side to throw the net.'
+      : 'Slide the left control. Tap the right side to throw the net.';
+  }
+
+  function updateControlUi() {
+    if (controlRowEl) controlRowEl.hidden = gameMode === 'classic';
+    if (ctrlSliderBtn) ctrlSliderBtn.setAttribute('aria-pressed', controlMode === 'slider' ? 'true' : 'false');
+    if (ctrlTiltBtn) ctrlTiltBtn.setAttribute('aria-pressed', controlMode === 'tilt' ? 'true' : 'false');
+    if (ctrlCenterBtn) ctrlCenterBtn.hidden = controlMode !== 'tilt' || gameMode === 'classic';
+    moveHint();
+    if (gameMode !== 'classic') syncHud();
+  }
+
+  function stopTiltWatch() {
+    if (tiltTimer) {
+      clearTimeout(tiltTimer);
+      tiltTimer = 0;
+    }
+  }
+
+  function startTiltWatch() {
+    stopTiltWatch();
+    if (tiltTest !== null) return;
+    tiltHeard = false;
+    tiltTimer = setTimeout(function () {
+      tiltTimer = 0;
+      if (controlMode !== 'tilt' || tiltHeard || tiltTest !== null) return;
+      useSlider();
+      showCtrlNote('No tilt reading. Using the slider.');
+    }, TILT_SILENCE * 1000);
+  }
+
+  function showPause() {
+    if (gameMode === 'classic' || phase !== 'play' || ended || paused || botMode) return;
+    paused = true;
+    pauseLoop();
+    overlayEl.hidden = false;
+    titleEl.className = 'compact';
+    titleEl.textContent = 'Paused';
+    line1El.textContent = '';
+    line1El.className = '';
+    line2El.textContent = '';
+    statsEl.textContent = '';
+    actionBtn.hidden = false;
+    actionBtn.textContent = 'Resume';
+    if (levelsBtn) levelsBtn.hidden = true;
+    if (nextBtn) nextBtn.hidden = true;
+    if (levelListEl) levelListEl.hidden = true;
+    updateControlUi();
+    syncHud();
+  }
+
+  function resumePlay() {
+    if (!paused) return;
+    paused = false;
+    overlayEl.hidden = true;
+    titleEl.textContent = '';
+    actionBtn.textContent = 'Play';
+    updateControlUi();
+    syncHud();
+    resumeLoop();
+  }
+
+  function showCtrlNote(text) {
+    if (!ctrlNoteEl) return;
+    ctrlNoteEl.hidden = false;
+    ctrlNoteEl.textContent = text;
+  }
+
+  function useSlider() {
+    controlMode = 'slider';
+    mechVel = 0;
+    tiltTest = null;
+    stopTiltWatch();
+    updateControlUi();
+  }
+
+  function armTilt() {
+    controlMode = 'tilt';
+    tiltZero = tiltRaw;
+    tiltSmooth = 0;
+    mechVel = 0;
+    updateControlUi();
+    if (ctrlNoteEl) ctrlNoteEl.hidden = true;
+    startTiltWatch();
+  }
+
+  function useTilt() {
+    // Tilt reads deviceorientation only, so the permission request matches that event.
+    var Ev = window.DeviceOrientationEvent;
+    if (Ev && typeof Ev.requestPermission === 'function') {
+      Ev.requestPermission().then(function (state) {
+        if (state === 'granted') armTilt();
+        else {
+          useSlider();
+          showCtrlNote('Tilt needs motion access. Using the slider.');
+        }
+      }).catch(function () {
+        useSlider();
+        showCtrlNote('Tilt needs motion access. Using the slider.');
+      });
+      return;
+    }
+    if (Ev) { armTilt(); return; }
+    useSlider();
+    showCtrlNote('Tilt is not available here. Using the slider.');
+  }
+
+  function recenterTilt() {
+    tiltZero = tiltRaw;
+    tiltSmooth = 0;
+    mechVel = 0;
+    tiltTest = null;
+  }
+
+  updateControlUi();
+  if (controlMode === 'tilt') startTiltWatch();
+  if (pauseBtn) {
+    pauseBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); });
+    pauseBtn.addEventListener('click', function (e) { e.stopPropagation(); showPause(); });
+  }
+  if (ctrlSliderBtn) ctrlSliderBtn.addEventListener('click', function (e) { e.stopPropagation(); useSlider(); });
+  if (ctrlTiltBtn) ctrlTiltBtn.addEventListener('click', function (e) { e.stopPropagation(); useTilt(); });
+  if (ctrlCenterBtn) ctrlCenterBtn.addEventListener('click', function (e) { e.stopPropagation(); recenterTilt(); });
+  window.addEventListener('deviceorientation', tiltReading);
+
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   if (stickEl) stickEl.addEventListener('pointerdown', onStickDown);
@@ -4956,6 +5188,23 @@
       keepWalkers: keepWalkers,
       stressParticles: stressParticles,
       fireNet: fireNet,
+      placeChute: function (x, y) {
+        if (!humans.length) return false;
+        var h = humans[0];
+        h.state = 'chute';
+        h.x = x;
+        h.y = y;
+        h.prevY = y;
+        h.vx = 0;
+        return true;
+      },
+      setTilt: function (deg) {
+        controlMode = 'tilt';
+        tiltTest = deg;
+        tiltHeard = true;
+        stopTiltWatch();
+        updateControlUi();
+      },
       setLevel: function (n) { chosenLevel = Math.floor(n) || 1; },
       skipToWave: skipToWave,
       spawnCarrier: testSpawnCarrier,
