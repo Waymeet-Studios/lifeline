@@ -72,12 +72,15 @@
      Level mode. Chase with aim noise of plus or minus 30 pixels.
    ?bot=thumb
      Level mode. Same aim as a 0.25 second lag. It holds the proportional
-     slider the way a finger would: a small gap is a light press, a long gap
-     is a full press, then the square curve and the 0.15 second ease.
+     slider the way a finger would, and the guns fire only while that thumb
+     is down. The net is the net button.
    ?bot=hand
-     Level mode. A chase seen 0.30 seconds late. Same proportional slider as
-     thumb, including the square curve, the ease, and letting go when the
-     coast covers the aim. Then the net.
+     Level mode. A chase seen 0.30 seconds late on the same proportional
+     slider. The thumb stays down for the whole night, so the guns keep
+     firing between nudges. The net is the net button.
+   ?bot=perfect
+     Level mode. Teleports under the current catch and fires the net.
+     Used to check that all 12 astronauts can be saved.
    ?insets=0,47,21,47
      With ?test=1, pads the frame top, right, bottom, left in CSS pixels.
      A real phone uses env(safe-area-inset-*) instead.
@@ -89,10 +92,6 @@
      Desk helpers on window.__lifeline. Off when the query string is empty.
      Classic helpers: snapshot, start, fastForward, pause, resume, setShipX,
      holdAt, releasePointer, spawnFalling, spawnAlien, clearField, freezeSpawns,
-     setTilt. ?tilt=1 starts in tilt mode. setTilt(degrees) feeds a level
-     angle, skipping the motion sensor. Tilt reads deviceorientation only,
-     and asks DeviceOrientationEvent.requestPermission from the Tilt tap.
-     A real phone is not required.
      setCatches, setSeed, hurt, wipe, keepWalkers, stressParticles.
      Level mode snapshot also returns level, wave index and count, wave clock,
      humans, carriers, Darts, saved, lost, kills, hits, score parts, stars,
@@ -152,7 +151,7 @@
     breather: 2.5,
     arm: 0.8,
     clearBeat: 1.2,
-    backstop: 230,
+    backstop: 280,
     sway: 12,
     grabRadius: 30,
     snatchSpeed: 60,
@@ -163,61 +162,88 @@
     margin: 28
   };
 
-  function buildNightWaves() {
-    function combat(t, n) {
-      var cycle = ['dart', 'strafer', 'shard', 'rain', 'dart', 'gunner', 'strafer', 'shard', 'shell', 'dartgrab'];
-      var typ = cycle[n % cycle.length];
-      var side = (n % 2) ? 'R' : 'L';
-      var lane = 78 + (n % 7) * 30;
-      var tt = Math.round(t * 10) / 10;
-      if (typ === 'dart' || typ === 'dartgrab') {
-        return { t: tt, kind: 'dart', grab: typ === 'dartgrab', side: side, lane: 110 + (n % 5) * 34, speed: typ === 'dartgrab' ? 340 : 360 };
-      }
-      if (typ === 'gunner') return { t: tt, kind: 'gunner', side: side, lane: lane, speed: 140, hp: 2 };
-      if (typ === 'strafer') return { t: tt, kind: 'strafer', side: side, lane: 96 + (n % 4) * 28, speed: 220 };
-      if (typ === 'shell') return { t: tt, kind: 'shell', side: side, lane: lane, speed: 120, hp: 2 };
-      if (typ === 'rain') return { t: tt, kind: 'rain', side: side, lane: 64 + (n % 3) * 22, speed: 130, hp: 2 };
-      return { t: tt, kind: 'shard', side: side, lane: lane, speed: 160 };
+  // Original Level 1 shapes. Offsets are pixels from the group center:
+  // x across the line of flight, y up the sky (negative is higher).
+  var FORMATIONS = [
+    {
+      name: 'line',
+      slots3: [[-34, 0], [0, 0], [34, 0]],
+      slots4: [[-51, 0], [-17, 0], [17, 0], [51, 0]]
+    },
+    {
+      name: 'vee',
+      slots3: [[-36, -16], [0, 12], [36, -16]],
+      slots4: [[-48, -18], [-16, 10], [16, 10], [48, -18]]
+    },
+    {
+      name: 'wave',
+      slots3: [[-36, 14], [0, -14], [36, 14]],
+      slots4: [[-51, 12], [-17, -12], [17, 12], [51, -12]]
+    },
+    {
+      name: 'step',
+      slots3: [[-34, 16], [0, 0], [34, -16]],
+      slots4: [[-51, 18], [-17, 6], [17, -6], [51, -18]]
     }
-    function wave(duration, step, carriers, cSpeed, lanes) {
+  ];
+
+  function formationByName(name) {
+    var i;
+    for (i = 0; i < FORMATIONS.length; i++) if (FORMATIONS[i].name === name) return FORMATIONS[i];
+    return FORMATIONS[0];
+  }
+
+  function buildNightWaves() {
+    // Times are before the landscape 1.25 stretch. A formation attacks,
+    // then a carrier crosses in the quiet after that dive.
+    function roundT(t) { return Math.round(t * 10) / 10; }
+    function wave(stage) {
+      var shapes = stage === 0 ? ['line', 'vee', 'wave'] : ['line', 'vee', 'wave', 'step'];
+      var count = stage === 0 ? 3 : 4;
+      var dives = stage === 0 ? 2 : (stage === 2 ? 3 : 2);
+      var speed = stage === 0 ? 150 : stage === 1 ? 156 : 162;
       var ships = [];
+      var t = 1.5;
       var i;
-      for (i = 0; i < carriers.length; i++) {
+      for (i = 0; i < shapes.length; i++) {
         ships.push({
-          t: carriers[i],
+          t: roundT(t),
+          kind: 'form',
+          shape: shapes[i],
+          side: i % 2 ? 'R' : 'L',
+          lane: 124,
+          speed: speed,
+          count: count,
+          dives: dives
+        });
+        t += 6.2;
+        ships.push({
+          t: roundT(t),
           kind: 'carrier',
-          dir: i % 2 ? 'R' : 'L',
-          lane: lanes[i % lanes.length],
-          speed: cSpeed
+          dir: i % 2 ? 'L' : 'R',
+          lane: 72,
+          speed: 60
         });
+        t += 9.2;
+      }
+      var placed = shapes.length;
+      while (placed < 4) {
         ships.push({
-          t: Math.round((carriers[i] + 6.2) * 10) / 10,
-          kind: 'dart',
-          grab: true,
-          side: i % 2 ? 'L' : 'R',
-          lane: 120 + (i % 3) * 40,
-          speed: 390
+          t: roundT(t),
+          kind: 'carrier',
+          dir: placed % 2 ? 'R' : 'L',
+          lane: 72,
+          speed: 60
         });
+        t += 8.4;
+        placed += 1;
       }
-      var t = 0.9;
-      var n = 0;
-      while (t < duration - 0.3) {
-        var near = false;
-        for (i = 0; i < carriers.length; i++) {
-          if (Math.abs(carriers[i] - t) < 0.55) near = true;
-        }
-        if (!near) ships.push(combat(t, n));
-        n += 1;
-        t += step;
-      }
-      ships.sort(function (a, b) { return a.t - b.t; });
       return ships;
     }
-    var lanes = [160, 210, 180, 240];
     return [
-      { name: 'First Night', ships: wave(36, 1.7, [2, 11, 20, 30], 50, lanes) },
-      { name: 'First Night', ships: wave(50, 1.15, [4, 16, 28, 40], 54, lanes) },
-      { name: 'First Night', ships: wave(54, 1.05, [5, 18, 32, 44], 58, lanes) }
+      { name: 'First Night', ships: wave(0) },
+      { name: 'First Night', ships: wave(1) },
+      { name: 'First Night', ships: wave(2) }
     ];
   }
 
@@ -291,7 +317,7 @@
   var botName = params.get('bot');
   if (botName === 'human' || botName === 'delayed') botName = 'sloppy';
   var classicBotOk = botName === 'idle' || botName === 'fixed' || botName === 'react' || botName === 'chase' || botName === 'stall' || botName === 'laststand';
-  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy' || botName === 'noisy30' || botName === 'lag20' || botName === 'lag30' || botName === 'thumb' || botName === 'hand';
+  var levelBotOk = classicBotOk || botName === 'sloppy' || botName === 'defend' || botName === 'hide' || botName === 'camp' || botName === 'lead' || botName === 'noisy' || botName === 'noisy30' || botName === 'lag20' || botName === 'lag30' || botName === 'thumb' || botName === 'hand' || botName === 'perfect';
   var botMode = '';
   if (gameMode === 'classic') {
     if (classicBotOk) botMode = botName;
@@ -328,13 +354,9 @@
   var calloutEl = document.getElementById('callout');
   var dockEl = document.getElementById('dock');
   var stickEl = document.getElementById('stick');
-  var ctrlSliderBtn = document.getElementById('ctrl-slider');
-  var ctrlTiltBtn = document.getElementById('ctrl-tilt');
-  var ctrlCenterBtn = document.getElementById('ctrl-center');
-  var ctrlNoteEl = document.getElementById('ctrl-note');
-  var controlRowEl = document.getElementById('control-row');
   var stickThumbEl = document.getElementById('stick-thumb');
   var netHintEl = document.getElementById('net-hint');
+  var netBtn = document.getElementById('net-btn');
   var testInsets = null;
   if (testMode && params.get('insets')) {
     var insetBits = params.get('insets').split(',');
@@ -442,18 +464,11 @@
   var enteredN = 0;
   var stickPointer = null;
   var stickDir = 0;
+  var stickTouch = false;
+  var keyFire = false;
+  var botThumb = false;
   var mechVel = 0;
-  var controlMode = (testMode && params.get('tilt') === '1') ? 'tilt' : 'slider';
-  var tiltZero = 0;
-  var tiltRaw = 0;
-  var tiltSmooth = 0;
-  var tiltTest = null;
-  var tiltHeard = false;
-  var tiltTimer = 0;
   var paused = false;
-  var TILT_DEAD = 5;
-  var TILT_FULL = 18;
-  var TILT_SILENCE = 3;
   var bannerMain = '';
   var niceT = 0;
   var gotNice = false;
@@ -1287,18 +1302,37 @@
     destroyAlien(a);
   }
 
+  function artScale() {
+    return wideLayout ? 0.75 : 1;
+  }
+
   function bodyOf(a) {
-    if (a.kind === 'hook') return { w: 32, h: 40 };
-    if (a.kind === 'dart') return { w: 20, h: 44 };
-    if (a.kind === 'shell') return { w: 56, h: 34 };
-    if (a.kind === 'shard') return { w: 30, h: 30 };
-    if (a.kind === 'gunner') return { w: 40, h: 24 };
-    if (a.kind === 'strafer') return { w: 30, h: 18 };
-    return { w: 76, h: 22 };
+    var b;
+    if (a.kind === 'hook') b = { w: 32, h: 40 };
+    else if (a.kind === 'dart') b = { w: 20, h: 28 };
+    else if (a.kind === 'fighter') b = { w: 26, h: 16 };
+    else if (a.kind === 'shell') b = { w: 56, h: 34 };
+    else if (a.kind === 'shard') b = { w: 30, h: 30 };
+    else if (a.kind === 'gunner') b = { w: 40, h: 24 };
+    else if (a.kind === 'strafer') b = { w: 30, h: 18 };
+    else b = { w: 76, h: 22 };
+    var s = artScale();
+    return { w: b.w * s, h: b.h * s };
+  }
+
+  function mechBox() {
+    var u = MECH_U;
+    var top = SHIP_Y + 10 - 54 * u;
+    var bot = SHIP_Y + 10;
+    return { cx: shipX, cy: (top + bot) / 2, hw: 40 * u, hh: (bot - top) / 2 };
   }
 
   function hitsPlayer(x, y, w, h) {
-    return Math.abs(x - shipX) * 2 < (w + 26) && Math.abs(y - SHIP_Y) * 2 < (h + 14);
+    if (gameMode === 'classic') {
+      return Math.abs(x - shipX) * 2 < (w + 26) && Math.abs(y - SHIP_Y) * 2 < (h + 14);
+    }
+    var m = mechBox();
+    return Math.abs(x - m.cx) * 2 < (w + m.hw * 2) && Math.abs(y - m.cy) * 2 < (h + m.hh * 2);
   }
 
   function hurtShip() {
@@ -1998,6 +2032,9 @@
           grab: !!s.grab,
           side: s.side || s.dir || 'L',
           hp: s.hp || 1,
+          shape: s.shape || '',
+          count: s.count || 0,
+          dives: s.dives || 0,
           spawned: false,
           warned: false,
           humanId: -1
@@ -2180,7 +2217,7 @@
     var u = rnd();
     var near = Math.abs(x - center) < 90;
     var shaped = near ? (u * u * u) : (1 - (1 - u) * (1 - u));
-    var ang = (10 + shaped * 70) * Math.PI / 180;
+    var ang = (wideLayout ? 40 + shaped * 40 : 10 + shaped * 70) * Math.PI / 180;
     var sp = lv('drift', 64);
     h.state = 'chute';
     h.x = x;
@@ -2348,7 +2385,8 @@
       a.speed = Math.hypot(a.vx, a.vy);
     }
     if (a.grab && shipInside(a) && trySnatch(a)) return;
-    if (!a.grab && a.dangerous && shipInside(a) && hitsPlayer(a.x, a.y, 22, 36)) {
+    var dartBody = bodyOf(a);
+    if (!a.grab && a.dangerous && shipInside(a) && hitsPlayer(a.x, a.y, dartBody.w, dartBody.h)) {
       hurtShipLevel(false, 'dart');
       a.dead = true;
       return;
@@ -2410,13 +2448,15 @@
   function fireEnemy(x, y, vx, vy) {
     if (!originOnScreen(x, y)) { offscreenShots += 1; return; }
     var p = paceDown(x, y, vx, vy);
-    enemyShots.push({ x: x, y: y, vx: p.vx, vy: p.vy, w: 8, h: 8 });
+    var s = artScale();
+    enemyShots.push({ x: x, y: y, vx: p.vx, vy: p.vy, w: 8 * s, h: 8 * s });
   }
 
   function dropBomb(x, y, vy, w, h) {
     if (!originOnScreen(x, y)) { offscreenShots += 1; return; }
     var p = paceDown(x, y, 0, vy);
-    bombs.push({ x: x, y: y, prevY: y, w: w, h: h, vy: p.vy, gone: false });
+    var bs = artScale();
+    bombs.push({ x: x, y: y, prevY: y, w: w * bs, h: h * bs, vy: p.vy, gone: false });
   }
 
   function stepLevelCombat(a, dt) {
@@ -2460,11 +2500,13 @@
   }
 
   function stepLevelAliens(dt) {
+    stepFormations(dt);
     var i;
     for (i = 0; i < aliens.length; i++) {
       var a = aliens[i];
       if (a.dead || !a.levelShip) continue;
-      if (a.role === 'carrier' || a.carrying) stepLevelCarrier(a, dt);
+      if (a.kind === 'fighter') stepFighter(a, dt);
+      else if (a.role === 'carrier' || a.carrying) stepLevelCarrier(a, dt);
       else if (a.kind === 'dart') stepLevelDart(a, dt);
       else stepLevelCombat(a, dt);
       if (!a.dead) {
@@ -2625,6 +2667,142 @@
     }
   }
 
+  var formGroups = [];
+
+  function launchFormation(item) {
+    var shape = formationByName(item.shape);
+    var fromLeft = item.side !== 'R';
+    var dir = fromLeft ? 1 : -1;
+    var n = item.count || 3;
+    var slots = n >= 4 ? shape.slots4 : shape.slots3;
+    if (n > slots.length) n = slots.length;
+    if (n < 1) n = 1;
+    var group = {
+      phase: 'in',
+      t: 0,
+      dir: dir,
+      speed: item.speed || 76,
+      x: fromLeft ? -70 : W + 70,
+      y: skyY(item.lane || 120),
+      holdX: fromLeft ? W * 0.46 : W * 0.54,
+      dives: item.dives || 2,
+      told: false
+    };
+    formGroups.push(group);
+    var i;
+    for (i = 0; i < n; i++) {
+      var slot = slots[i];
+      var a = {
+        kind: 'fighter',
+        role: 'fighter',
+        levelShip: true,
+        form: group,
+        ox: slot[0],
+        oy: slot[1],
+        diver: false,
+        x: group.x + slot[0],
+        y: group.y + slot[1],
+        vx: dir * group.speed,
+        vy: 0,
+        speed: group.speed,
+        hp: 1,
+        maxHp: 1,
+        carrying: null,
+        dangerous: false,
+        dead: false,
+        grab: false,
+        fromSnatch: false,
+        snatchAge: 0,
+        age: 0,
+        serial: spawnSerial,
+        drawKind: 'fighter',
+        paced: true,
+        shotCd: 0.4
+      };
+      spawnSerial += 1;
+      aliens.push(a);
+      noteSpeed(a);
+    }
+    launchedN += n - 1;
+  }
+
+  function stepFormGroup(g, dt) {
+    var wobble = 0;
+    if (g.phase === 'in') {
+      g.x += g.dir * g.speed * dt;
+      var arrived = g.dir > 0 ? g.x >= g.holdX : g.x <= g.holdX;
+      if (arrived) { g.x = g.holdX; g.phase = 'hold'; g.t = 0; }
+    } else if (g.phase === 'hold') {
+      g.t += dt;
+      if (g.t >= 0.55) { g.phase = 'tell'; g.t = 0; markDivers(g); }
+    } else if (g.phase === 'tell') {
+      g.t += dt;
+      wobble = Math.sin(g.t * 40) * 3;
+      if (g.t >= 0.4) { g.phase = 'go'; g.t = 0; g.told = true; }
+    } else {
+      g.x += g.dir * g.speed * dt;
+    }
+    g.wobble = wobble;
+  }
+
+  function markDivers(g) {
+    var picked = 0;
+    var i;
+    for (i = 0; i < aliens.length && picked < g.dives; i++) {
+      if (aliens[i].form === g && !aliens[i].dead) {
+        aliens[i].diver = true;
+        picked += 1;
+      }
+    }
+  }
+
+  function stepFighter(a, dt) {
+    var g = a.form;
+    if (!g) { a.dead = true; return; }
+    a.age += dt;
+    if (!a.diving) {
+      a.x = g.x + a.ox;
+      a.y = g.y + a.oy + (a.diver ? (g.wobble || 0) : 0);
+      a.vx = g.dir * g.speed;
+      a.vy = 0;
+      if (a.diver && g.phase === 'go') {
+        var dx = shipX - a.x;
+        var dy = (SHIP_Y - 30) - a.y;
+        var len = Math.hypot(dx, dy) || 1;
+        var sp = wideLayout ? 110 : 150;
+        a.vx = dx / len * sp;
+        a.vy = dy / len * sp;
+        a.diving = true;
+        a.dangerous = true;
+        a.shotCd = 0.2;
+      }
+      if (!a.diving && g.phase === 'go' && (a.x < -90 || a.x > W + 90)) a.dead = true;
+      return;
+    }
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    a.shotCd -= dt;
+    if (!a.fired && a.shotCd <= 0 && a.y < SHIP_Y - 50) {
+      a.fired = true;
+      var sdx = shipX - a.x;
+      var sdy = SHIP_Y - a.y;
+      var sl = Math.hypot(sdx, sdy) || 1;
+      fireEnemy(a.x, a.y + 6, sdx / sl * 55, sdy / sl * 55);
+    }
+    var body = bodyOf(a);
+    if (a.dangerous && shipInside(a) && hitsPlayer(a.x, a.y, body.w, body.h)) {
+      hurtShipLevel(false, 'fighter');
+      a.dead = true;
+      return;
+    }
+    if (a.y > H + 30 || a.x < -80 || a.x > W + 80 || a.age > 16) a.dead = true;
+  }
+
+  function stepFormations(dt) {
+    var i;
+    for (i = 0; i < formGroups.length; i++) stepFormGroup(formGroups[i], dt);
+  }
+
   function spawnDue(dt) {
     var wave = schedule[waveIndex];
     if (!wave || freeze) return;
@@ -2635,6 +2813,7 @@
       item.spawned = true;
       launchedN += 1;
       if (item.kind === 'carrier') launchCarrier(item);
+      else if (item.kind === 'form') launchFormation(item);
       else if (item.kind === 'dart') launchDart(item);
       else launchCombatShip(item);
     }
@@ -2917,6 +3096,7 @@
     buildSchedule();
     hideHome = rnd() < 0.5 ? minX() : maxX();
     aliens.length = 0;
+    formGroups = [];
     fragments.length = 0;
     bombs.length = 0;
     shots.length = 0;
@@ -2925,11 +3105,6 @@
     buildDots();
     phase = 'play';
     paused = false;
-    if (controlMode === 'tilt' && tiltTest === null) {
-      tiltZero = tiltRaw;
-      tiltSmooth = 0;
-      mechVel = 0;
-    }
     moveHint();
     overlayEl.hidden = true;
     if (levelListEl) levelListEl.hidden = true;
@@ -3263,34 +3438,10 @@
     } else shipX = next;
   }
 
-  function tiltReading(e) {
-    var orient = 0;
-    if (screen.orientation && typeof screen.orientation.angle === 'number') orient = screen.orientation.angle;
-    else if (typeof window.orientation === 'number') orient = window.orientation;
-    var raw = e.gamma;
-    if (orient === 90) raw = e.beta;
-    else if (orient === -90 || orient === 270) raw = -(typeof e.beta === 'number' ? e.beta : 0);
-    if (typeof raw !== 'number' || !isFinite(raw)) return;
-    tiltRaw = raw;
-    tiltHeard = true;
-    stopTiltWatch();
-  }
-
-  function tiltAmount(dt) {
-    var rel = tiltTest === null ? (tiltRaw - tiltZero) : tiltTest;
-    var follow = dt / 0.06;
-    if (follow > 1) follow = 1;
-    tiltSmooth += (rel - tiltSmooth) * follow;
-    var mag = Math.abs(tiltSmooth);
-    if (mag <= TILT_DEAD) return 0;
-    var drive = (mag - TILT_DEAD) / (TILT_FULL - TILT_DEAD);
-    if (drive > 1) drive = 1;
-    return tiltSmooth > 0 ? drive : -drive;
-  }
-
   function levelControl(dt) {
     var mode = botMode === 'laststand' ? 'hide' : botMode;
-    if (mode === 'idle') return;
+    if (mode === 'idle') { botThumb = false; return; }
+    botThumb = !!botMode;
     if (mode === 'fixed') {
       shipX += fixedDir * (W / 2.5) * dt;
       if (shipX >= maxX()) {
@@ -3318,8 +3469,41 @@
       var lagS = mode === 'thumb' ? 0.25 : 0.3;
       var aimX = (mode === 'thumb' && !wideLayout) ? lagAim(lagS) : dodgeLevel(lagAim(lagS));
       var scaleNow = netLine ? 0.72 : 1;
-      glideMech(sliderHold(aimX - shipX, playerSpeed * scaleNow), dt);
+      var cmd = sliderHold(aimX - shipX, playerSpeed * scaleNow);
+      glideMech(cmd, dt);
+      // The thumb stays on the slider while the bot is still playing.
+      // Only the deflection drops to zero between nudges, so the guns stay hot.
+      botThumb = true;
       considerNet(16);
+      return;
+    } else if (mode === 'perfect') {
+      var floater = bestFloat();
+      if (floater) {
+        shipX = clamp(predictFloatX(floater), minX(), maxX());
+        botThumb = true;
+        if (!netLine) wantNet = true;
+      } else {
+        var quarry = null;
+        var qi;
+        var qd = 1e9;
+        for (qi = 0; qi < aliens.length; qi++) {
+          var qa = aliens[qi];
+          if (qa.dead || !qa.carrying) continue;
+          var dd = Math.abs(qa.x - W / 2);
+          if (dd < qd) { qd = dd; quarry = qa; }
+        }
+        if (quarry && (quarry.x < W * 0.28 || quarry.x > W * 0.72)) {
+          shipX = clamp(quarry.x < W / 2 ? quarry.x + 90 : quarry.x - 90, minX(), maxX());
+          botThumb = false;
+        } else if (quarry) {
+          shipX = clamp(quarry.x, minX(), maxX());
+          botThumb = true;
+        } else {
+          shipX = clamp(dodgeLevel(W / 2), minX(), maxX());
+          botThumb = true;
+        }
+      }
+      mechVel = 0;
       return;
     } else if (mode === 'chase') target = levelChaseX();
     else if (mode === 'react' || mode === 'lead') {
@@ -3330,8 +3514,7 @@
     else if (!botMode) {
       var scale = netLine ? 0.72 : 1;
       var desired = 0;
-      if (controlMode === 'tilt') desired = tiltAmount(dt) * playerSpeed * scale;
-      else if (stickDir) desired = stickDir * playerSpeed * scale;
+      if (stickDir) desired = stickDir * playerSpeed * scale;
       else if (keyLeft && !keyRight) desired = -playerSpeed * scale;
       else if (keyRight && !keyLeft) desired = playerSpeed * scale;
       if (desired === 0 && mechVel === 0) return;
@@ -3343,19 +3526,26 @@
     else if (mode === 'camp' && !netLine) wantNet = true;
   }
 
+  function gunsHot() {
+    if (botMode) return !!botThumb && botMode !== 'idle';
+    return !!(stickTouch || keyLeft || keyRight || keyFire);
+  }
+
   function levelFire(dt) {
+    if (!gunsHot()) return;
     fireCd -= dt;
     if (fireCd <= 0) {
       var side = armBarrel();
       var tip = barrelTip(side, 0);
       var axis = barrelAxis();
+      var s = artScale();
       shots.push({
         x: tip.x,
         y: tip.y,
         prevX: tip.x,
         prevY: tip.y,
-        w: 4,
-        h: 16,
+        w: 4 * s,
+        h: 16 * s,
         vx: axis.dx * SHOT_SPEED,
         vy: -axis.dy * SHOT_SPEED
       });
@@ -3415,6 +3605,7 @@
   function drawHuman(h, floating) {
     ctx.save();
     ctx.translate(Math.round(h.x), Math.round(h.y));
+    ctx.scale(artScale(), artScale());
     if (floating) ctx.rotate(h.phase || 0);
     ctx.fillStyle = '#c5cad4';
     ctx.fillRect(-8, -2, 4, 8);
@@ -3512,7 +3703,7 @@
     ctx.fillStyle = '#ff7a1a';
     for (i = 0; i < enemyShots.length; i++) {
       var es = enemyShots[i];
-      drawRect(es.x - 3, es.y - 3, 6, 6);
+      drawRect(es.x - es.w / 2, es.y - es.h / 2, es.w, es.h);
     }
     for (i = 0; i < bombs.length; i++) {
       var b = bombs[i];
@@ -3596,10 +3787,10 @@
     for (i = 0; i < hmarks.length; i++) hmarks[i].className = i < integrity ? 'hmark on' : 'hmark';
     hudEl.hidden = phase === 'title' || phase === 'select' || phase === 'locked';
     var showHands = gameMode !== 'classic' && phase === 'play';
-    if (stickEl) stickEl.hidden = !showHands || paused || controlMode === 'tilt';
+    if (stickEl) stickEl.hidden = !showHands || paused;
+    if (netHintEl) netHintEl.hidden = !showHands || wideLayout;
     if (hintEl && phase === 'play') hintEl.hidden = !!paused;
     if (pauseBtn) pauseBtn.hidden = !!botMode || paused || phase !== 'play' || ended;
-    if (netHintEl) netHintEl.hidden = !showHands;
     stageEl.setAttribute('data-phase', phase);
     if (bannerEl) {
       if (bannerMain && phase === 'play') {
@@ -3889,7 +4080,8 @@
     wideLayout = wide;
     stageEl.classList.toggle('landscape', wide);
     stageEl.classList.toggle('portrait', !wide);
-    if (dockEl) dockEl.hidden = wide || phase !== 'play';
+    if (dockEl) dockEl.hidden = phase !== 'play';
+    if (netBtn) netBtn.hidden = !wide || phase !== 'play';
     var rect = canvas.getBoundingClientRect();
     var nw = Math.max(160, Math.round(rect.width));
     var nh = Math.max(140, Math.round(rect.height));
@@ -3916,10 +4108,11 @@
     playerSpeed = wide ? SLIDER_SPEED * W : 1.6 * W * 1.25;
     SHOT_SPEED = Math.max(160, span / 0.55);
     if (LEVELS[0]) {
-      LEVELS[0].drift = wide ? 110 : 96;
+      LEVELS[0].drift = wide ? 60 : 96;
       LEVELS[0].netSpeed = Math.round(560 * levelScaleY * (wide ? 1.1 : 1));
       LEVELS[0].netReel = Math.round(720 * levelScaleY);
-      LEVELS[0].netRadius = wide ? NET_RADIUS * NET_WIDE : NET_RADIUS;
+      LEVELS[0].netRadius = wide ? Math.round(NET_RADIUS * NET_WIDE * 0.75) : NET_RADIUS;
+      MECH_U = (46 / 80) * (wide ? 0.75 : 1);
     }
     shipX = clamp(shipX || W / 2, minX(), maxX());
     if (Math.abs(prevW - W) > 2 || Math.abs(prevH - H) > 2) parkField();
@@ -4096,6 +4289,13 @@
   }
 
   function drawAlien(a) {
+    var body = bodyOf(a);
+    if (a.x + body.w / 2 < 0 || a.x - body.w / 2 > W) return;
+    var s = artScale();
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.scale(s, s);
+    ctx.translate(-a.x, -a.y);
     var x = a.x;
     var y = a.y;
     if (a.kind === 'hook') {
@@ -4108,13 +4308,20 @@
       drawRect(x + 6, y + 2, 8, 5);
       drawRect(x - 14, y + 7, 4, 8);
       drawRect(x + 10, y + 7, 4, 8);
-    } else if (a.kind === 'dart') {
-      ctx.fillStyle = '#ff7a1a';
-      drawRect(x - 3, y - 18, 6, 28);
-      drawRect(x - 12, y - 10, 9, 5);
-      drawRect(x + 3, y - 10, 9, 5);
-      ctx.fillStyle = '#fff6ea';
-      drawRect(x - 2, y + 8, 4, 8);
+    } else if (a.kind === 'dart' || a.kind === 'fighter') {
+      var flash = a.kind === 'fighter' && a.diver && a.form && a.form.phase === 'tell';
+      ctx.fillStyle = flash ? '#fff6ea' : (a.kind === 'fighter' ? '#9aa6b3' : '#ff7a1a');
+      ctx.beginPath();
+      ctx.moveTo(x, y - 10);
+      ctx.lineTo(x + 13, y + 7);
+      ctx.lineTo(x + 4, y + 3);
+      ctx.lineTo(x, y + 8);
+      ctx.lineTo(x - 4, y + 3);
+      ctx.lineTo(x - 13, y + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = flash ? '#ffc233' : '#04161c';
+      drawRect(x - 2, y - 3, 4, 3);
     } else if (a.kind === 'shell') {
       ctx.fillStyle = a.cracked ? '#f3dcff' : '#c86bff';
       drawRect(x - 27, y - 14, 54, 26);
@@ -4163,6 +4370,7 @@
       drawRect(x - 10, y + 4, 5, 5);
       drawRect(x + 5, y + 4, 5, 5);
     }
+    ctx.restore();
   }
 
   var mechPrevX = 0;
@@ -4571,6 +4779,7 @@
     if (phase !== 'play' || botMode || gameMode === 'classic') return;
     if (stickPointer !== null) return;
     stickPointer = e.pointerId;
+    stickTouch = true;
     stickDir = stickAxis(e.clientX);
     if (stickEl) stickEl.classList.add('held');
     placeThumb(e.clientX);
@@ -4588,6 +4797,7 @@
   function endStick(e) {
     if (e.pointerId !== stickPointer) return false;
     stickPointer = null;
+    stickTouch = false;
     stickDir = 0;
     if (stickEl) stickEl.classList.remove('held');
     if (stickThumbEl) stickThumbEl.style.transform = '';
@@ -4605,6 +4815,7 @@
   function onPointerDown(e) {
     if (phase !== 'play' || botMode) return;
     if (gameMode !== 'classic') {
+      if (wideLayout) return;
       if (!rightHalfTap(e)) return;
       e.preventDefault();
       ensureAudio();
@@ -4660,6 +4871,10 @@
       actionBtn.click();
       return;
     }
+    if (phase === 'play' && !botMode && (e.key === 'f' || e.key === 'F' || e.key === 'z' || e.key === 'Z')) {
+      keyFire = true;
+      e.preventDefault();
+    }
     if (phase === 'play' && (e.key === ' ' || e.key === 'n' || e.key === 'N')) {
       e.preventDefault();
       if (gameMode !== 'classic' && !botMode) fireNet();
@@ -4685,6 +4900,7 @@
     var mk = moveKey(e.key);
     if (mk === 'left') keyLeft = false;
     if (mk === 'right') keyRight = false;
+    if (e.key === 'f' || e.key === 'F' || e.key === 'z' || e.key === 'Z') keyFire = false;
   }
 
   function spawnFalling(band, x) {
@@ -5005,37 +5221,14 @@
   });
   function moveHint() {
     if (!hintEl) return;
-    hintEl.textContent = controlMode === 'tilt'
-      ? 'Tilt the phone to move. Tap the right side to throw the net.'
+    hintEl.textContent = wideLayout
+      ? 'Hold the slider to move and shoot. Press NET to throw.'
       : 'Slide the left control. Tap the right side to throw the net.';
   }
 
   function updateControlUi() {
-    if (controlRowEl) controlRowEl.hidden = gameMode === 'classic';
-    if (ctrlSliderBtn) ctrlSliderBtn.setAttribute('aria-pressed', controlMode === 'slider' ? 'true' : 'false');
-    if (ctrlTiltBtn) ctrlTiltBtn.setAttribute('aria-pressed', controlMode === 'tilt' ? 'true' : 'false');
-    if (ctrlCenterBtn) ctrlCenterBtn.hidden = controlMode !== 'tilt' || gameMode === 'classic';
     moveHint();
     if (gameMode !== 'classic') syncHud();
-  }
-
-  function stopTiltWatch() {
-    if (tiltTimer) {
-      clearTimeout(tiltTimer);
-      tiltTimer = 0;
-    }
-  }
-
-  function startTiltWatch() {
-    stopTiltWatch();
-    if (tiltTest !== null) return;
-    tiltHeard = false;
-    tiltTimer = setTimeout(function () {
-      tiltTimer = 0;
-      if (controlMode !== 'tilt' || tiltHeard || tiltTest !== null) return;
-      useSlider();
-      showCtrlNote('No tilt reading. Using the slider.');
-    }, TILT_SILENCE * 1000);
   }
 
   function showPause() {
@@ -5069,68 +5262,23 @@
     resumeLoop();
   }
 
-  function showCtrlNote(text) {
-    if (!ctrlNoteEl) return;
-    ctrlNoteEl.hidden = false;
-    ctrlNoteEl.textContent = text;
-  }
-
-  function useSlider() {
-    controlMode = 'slider';
-    mechVel = 0;
-    tiltTest = null;
-    stopTiltWatch();
-    updateControlUi();
-  }
-
-  function armTilt() {
-    controlMode = 'tilt';
-    tiltZero = tiltRaw;
-    tiltSmooth = 0;
-    mechVel = 0;
-    updateControlUi();
-    if (ctrlNoteEl) ctrlNoteEl.hidden = true;
-    startTiltWatch();
-  }
-
-  function useTilt() {
-    // Tilt reads deviceorientation only, so the permission request matches that event.
-    var Ev = window.DeviceOrientationEvent;
-    if (Ev && typeof Ev.requestPermission === 'function') {
-      Ev.requestPermission().then(function (state) {
-        if (state === 'granted') armTilt();
-        else {
-          useSlider();
-          showCtrlNote('Tilt needs motion access. Using the slider.');
-        }
-      }).catch(function () {
-        useSlider();
-        showCtrlNote('Tilt needs motion access. Using the slider.');
-      });
-      return;
-    }
-    if (Ev) { armTilt(); return; }
-    useSlider();
-    showCtrlNote('Tilt is not available here. Using the slider.');
-  }
-
-  function recenterTilt() {
-    tiltZero = tiltRaw;
-    tiltSmooth = 0;
-    mechVel = 0;
-    tiltTest = null;
-  }
-
   updateControlUi();
-  if (controlMode === 'tilt') startTiltWatch();
   if (pauseBtn) {
     pauseBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); });
     pauseBtn.addEventListener('click', function (e) { e.stopPropagation(); showPause(); });
   }
-  if (ctrlSliderBtn) ctrlSliderBtn.addEventListener('click', function (e) { e.stopPropagation(); useSlider(); });
-  if (ctrlTiltBtn) ctrlTiltBtn.addEventListener('click', function (e) { e.stopPropagation(); useTilt(); });
-  if (ctrlCenterBtn) ctrlCenterBtn.addEventListener('click', function (e) { e.stopPropagation(); recenterTilt(); });
-  window.addEventListener('deviceorientation', tiltReading);
+  if (netBtn) {
+    netBtn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (phase !== 'play' || botMode || paused) return;
+      netBtn.classList.add('pressed');
+      ensureAudio();
+      fireNet();
+    });
+    netBtn.addEventListener('pointerup', function () { netBtn.classList.remove('pressed'); });
+    netBtn.addEventListener('pointercancel', function () { netBtn.classList.remove('pressed'); });
+  }
 
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
@@ -5215,13 +5363,6 @@
         h.prevY = y;
         h.vx = 0;
         return true;
-      },
-      setTilt: function (deg) {
-        controlMode = 'tilt';
-        tiltTest = deg;
-        tiltHeard = true;
-        stopTiltWatch();
-        updateControlUi();
       },
       setLevel: function (n) { chosenLevel = Math.floor(n) || 1; },
       skipToWave: skipToWave,

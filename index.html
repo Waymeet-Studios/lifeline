@@ -12,7 +12,10 @@
   <div id="frame">
     <div id="stage">
       <canvas id="game" width="390" height="844"></canvas>
-      <div id="dock" hidden></div>
+      <div id="dock" hidden>
+        <div id="stick" hidden aria-label="Move"><span id="stick-thumb"></span></div>
+        <button id="net-btn" type="button" hidden>NET</button>
+      </div>
       <button id="mute" type="button" aria-pressed="false" aria-label="Mute sound">Sound on</button>
       <button id="pause" type="button" hidden>Pause</button>
       <div id="hud" hidden>
@@ -28,7 +31,6 @@
         </div>
       </div>
       <p id="hint" hidden>Slide the left control. Tap the right side to throw the net.</p>
-      <div id="stick" hidden aria-label="Move"><span id="stick-thumb"></span></div>
       <p id="net-hint" hidden>NET</p>
       <p id="banner" hidden></p>
       <p id="callout" hidden>Nice save!</p>
@@ -43,13 +45,6 @@
           <button id="action-levels" type="button" hidden>Levels</button>
           <button id="action-next" type="button" hidden>Next night</button>
         </div>
-        <div id="control-row">
-          <span id="control-label">Controls</span>
-          <button id="ctrl-slider" type="button" aria-pressed="true">Slider</button>
-          <button id="ctrl-tilt" type="button" aria-pressed="false">Tilt</button>
-          <button id="ctrl-center" type="button" hidden>Re-center</button>
-        </div>
-        <p id="ctrl-note" hidden></p>
         <p id="bot-result"></p>
       </div>
       <div id="turn" role="status">Turn your phone</div>
