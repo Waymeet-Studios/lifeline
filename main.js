@@ -71,12 +71,13 @@
    ?bot=noisy30
      Level mode. Chase with aim noise of plus or minus 30 pixels.
    ?bot=thumb
-     Level mode. Same aim as a short lag, driven like the slider: full thumb
-     speed left or right, and a stop when the aim is already close.
+     Level mode. Same aim as a 0.25 second lag. It holds the proportional
+     slider the way a finger would: a small gap is a light press, a long gap
+     is a full press, then the square curve and the 0.15 second ease.
    ?bot=hand
-     Level mode. A chase seen 0.30 seconds late, driving the real slider:
-     full slider speed, the same 0.15 second ease as a person, and it lets
-     go early enough to stop on the aim. Then the net.
+     Level mode. A chase seen 0.30 seconds late. Same proportional slider as
+     thumb, including the square curve, the ease, and letting go when the
+     coast covers the aim. Then the net.
    ?insets=0,47,21,47
      With ?test=1, pads the frame top, right, bottom, left in CSS pixels.
      A real phone uses env(safe-area-inset-*) instead.
@@ -450,8 +451,8 @@
   var tiltHeard = false;
   var tiltTimer = 0;
   var paused = false;
-  var TILT_DEAD = 8;
-  var TILT_FULL = 28;
+  var TILT_DEAD = 5;
+  var TILT_FULL = 18;
   var TILT_SILENCE = 3;
   var bannerMain = '';
   var niceT = 0;
@@ -3304,7 +3305,7 @@
     var human = pointerHeld || stickDir || keyLeft || keyRight;
     var moveSpeed = (human ? playerSpeed : MOVE_SPEED) * (netLine ? 0.72 : 1);
     var target = null;
-    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy' || mode === 'lead' || mode === 'noisy' || mode === 'noisy30' || mode === 'lag20' || mode === 'lag30' || mode === 'thumb';
+    var nets = mode === 'chase' || mode === 'react' || mode === 'sloppy' || mode === 'lead' || mode === 'noisy' || mode === 'noisy30' || mode === 'lag20' || mode === 'lag30';
     if (mode === 'hide') target = dodgeLevel(hideHome);
     else if (mode === 'stall') target = stallAim();
     else if (mode === 'defend') target = dodgeLevel(stallAim());
@@ -3313,23 +3314,11 @@
     else if (mode === 'lag20' || mode === 'lag30') {
       target = dodgeLevel(lagAim(mode === 'lag20' ? 0.2 : 0.3));
     }
-    else if (mode === 'thumb') {
-      var aim = wideLayout ? dodgeLevel(lagAim(0.25)) : lagAim(0.25);
-      var err = aim - shipX;
-      moveSpeed = playerSpeed * (netLine ? 0.72 : 1);
-      if (Math.abs(err) <= 18) target = shipX;
-      else target = shipX + (err > 0 ? moveSpeed : -moveSpeed) * dt;
-    } else if (mode === 'hand') {
-      var handAim = dodgeLevel(lagAim(0.3));
-      var handErr = handAim - shipX;
-      var handScale = netLine ? 0.72 : 1;
-      var handTop = playerSpeed * handScale;
-      var handAccel = handTop / MECH_EASE;
-      var handStop = (mechVel * mechVel) / (2 * Math.max(1, handAccel));
-      var handDesired = 0;
-      if (Math.abs(handErr) > handStop + 6) handDesired = handErr > 0 ? handTop : -handTop;
-      if (mechVel * handErr < 0 && Math.abs(handErr) > 6) handDesired = handErr > 0 ? handTop : -handTop;
-      glideMech(handDesired, dt);
+    else if (mode === 'thumb' || mode === 'hand') {
+      var lagS = mode === 'thumb' ? 0.25 : 0.3;
+      var aimX = (mode === 'thumb' && !wideLayout) ? lagAim(lagS) : dodgeLevel(lagAim(lagS));
+      var scaleNow = netLine ? 0.72 : 1;
+      glideMech(sliderHold(aimX - shipX, playerSpeed * scaleNow), dt);
       considerNet(16);
       return;
     } else if (mode === 'chase') target = levelChaseX();
@@ -4531,19 +4520,48 @@
     return ((e.clientX - rect.left) / rect.width) * W;
   }
 
+  var STICK_DEAD = 8;
+
+  function stickLimit(rect) {
+    return Math.max(STICK_DEAD + 1, rect.width / 2 - 18);
+  }
+
+  function stickCurve(press) {
+    var sign = press < 0 ? -1 : 1;
+    var mag = Math.abs(press);
+    if (mag > 1) mag = 1;
+    return sign * mag * mag;
+  }
+
   function stickAxis(clientX) {
     if (!stickEl) return 0;
     var rect = stickEl.getBoundingClientRect();
     var dx = clientX - (rect.left + rect.width / 2);
-    if (Math.abs(dx) < 16) return 0;
-    return dx < 0 ? -1 : 1;
+    if (Math.abs(dx) <= STICK_DEAD) return 0;
+    var span = stickLimit(rect) - STICK_DEAD;
+    var mag = (Math.abs(dx) - STICK_DEAD) / span;
+    if (mag > 1) mag = 1;
+    return stickCurve(dx < 0 ? -mag : mag);
+  }
+
+  function sliderHold(err, top) {
+    var fullAt = 140;
+    var press = Math.abs(err) / fullAt;
+    if (press > 1) press = 1;
+    var desired = stickCurve(err < 0 ? -press : press) * top;
+    var accel = top / MECH_EASE;
+    if (accel < 1) accel = 1;
+    var stopDist = (mechVel * mechVel) / (2 * accel);
+    if (mechVel * err < 0 && Math.abs(err) > 8) return (err < 0 ? -1 : 1) * top;
+    if (Math.abs(err) <= stopDist + 8) return 0;
+    return desired;
   }
 
   function placeThumb(clientX) {
     if (!stickEl || !stickThumbEl) return;
     var rect = stickEl.getBoundingClientRect();
     var dx = clientX - (rect.left + rect.width / 2);
-    var limit = Math.max(0, rect.width / 2 - 18);
+    var limit = stickLimit(rect);
     if (dx > limit) dx = limit;
     if (dx < -limit) dx = -limit;
     stickThumbEl.style.transform = 'translateX(' + dx + 'px)';

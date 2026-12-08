@@ -138,7 +138,10 @@ html, body {
 
 #stage.portrait #stick { bottom: 0; }
 #stage.portrait #net-hint { bottom: 22px; }
-#stage.landscape #stick { bottom: 96px; }
+#stage.landscape #stick {
+  bottom: 96px;
+  width: 220px;
+}
 #stage.landscape #net-hint { bottom: 112px; }
 
 #mute {
@@ -340,8 +343,23 @@ html, body {
 }
 #stage.landscape #marks {
   flex-wrap: nowrap;
+  flex-shrink: 1;
   min-width: 0;
-  overflow: hidden;
+  gap: 8px;
+}
+#stage.landscape #humans {
+  flex-wrap: nowrap;
+  max-width: none;
+  gap: 2px;
+}
+#stage.landscape .dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+}
+#stage.landscape .hmark {
+  width: 14px;
+  flex: 0 0 14px;
 }
 #stage.landscape #best-line,
 #stage.landscape #wave-line,
